@@ -71,6 +71,9 @@ check('"1. / 2. / 3." with blank lines is ONE list of 3 (not three lists that al
 answer='4. later step\n5. last step';await ask('and then');
 const st=await pg.evaluate(()=>{const o=[...document.querySelectorAll('.bot .ans')].pop().querySelector('ol');return o&&o.getAttribute('start')});
 check('a list that starts at 4 shows 4',st==='4',st);
+answer='\\[\nx^2-5x+6=(x-2)(x-3)=0\n\\]\nSo \\(x=2\\) or \\(x=3\\), and \\frac{1}{2} \\times 4 = 2.';await ask('solve it');
+const lx=await pg.evaluate(()=>[...document.querySelectorAll('.bot .ans')].pop().innerText);
+check('LaTeX math shows as plain math (no \\[ \\( \\frac)',!/\\/.test(lx)&&/x=2/.test(lx)&&/\(1\)\/\(2\) × 4/.test(lx),lx);
 answer='ok answer';
 // speed: with a connector, the weather lookup starts right away instead of waiting ~2.5s for the brain to pick the connector
 await pg.evaluate(()=>{const s=JSON.parse(localStorage.getItem('omega.settings')||'{}');s.plugins.conn=[{id:'cwb',name:'WeatherBox',url:'https://weatherbox.test/mcp',token:'',tools:[{name:'get_forecast',description:'Weather forecast for a city',schema:{type:'object',properties:{city:{type:'string'}}}}]}];localStorage.setItem('omega.settings',JSON.stringify(s))});

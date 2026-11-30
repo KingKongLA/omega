@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.15.1';
+const VERSION = '3.15.2';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -101,6 +101,7 @@ const codes = {}; let seq = 0;
 
 // ---------------- markdown + code blocks ----------------
 function inline(t) {
+  t = String(t).replace(/\\\(\s?|\s?\\\)/g, '').replace(/\\(times|cdot)\b/g, '×').replace(/\\pm\b/g, '±').replace(/\\sqrt\{([^}]*)\}/g, '√($1)').replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, '($1)/($2)'); // math written in LaTeX shows as plain math
   return esc(t).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s.,!?)]|$)/g, '$1<i>$2</i>').replace(/(^|[\s(])_([^_\s][^_]*?)_(?=[\s.,!?)]|$)/g, '$1<i>$2</i>')
     .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, (m, a, u) => `<a href="${u}" target="_blank" rel="noopener">${a}</a>`)
     .replace(/(^|[\s(])(https:\/\/[^\s<)"]+[^\s<)".,!?])/g, (m, pre, u) => `${pre}<a href="${u}" target="_blank" rel="noopener">${u.replace(/^https:\/\/(www\.)?/, '').slice(0, 48)}</a>`);
@@ -114,6 +115,7 @@ function mdBlock(t) {
   const lines = t.split('\n');
   for (let li = 0; li < lines.length; li++) {
     const raw = lines[li]; const l = raw.trimEnd(); let m;
+    if (/^\s*(\\\[|\\\]|\$\$)\s*$/.test(l)) continue; // LaTeX math fences: just show the math
     if (!l.trim()) { flushP(); const nx = nextLine(li + 1); if (!(list && (list.t === 'ol' ? /^\s*\d+[.)]\s+/ : /^\s*[-*•]\s+/).test(nx))) flushL(); continue; } // "1. …" blank line "2. …" stays one list (it used to restart at 1)
     if ((m = l.match(/^\s*!\[([^\]]*)\]\((https:\/\/image\.pollinations\.ai\/[^)\s]+)\)\s*$/))) { flushP(); flushL(); h += `<div class="genimg" data-src="${esc(m[2])}" data-alt="${esc(m[1])}"><div class="ph"><span class="spinner"></span> Making your picture…</div></div>`; continue; }
     if (/^\s*\|.*\|\s*$/.test(l) && li + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[li + 1])) {
@@ -1265,7 +1267,7 @@ function systemPrompt(codeMode, hasLive) {
   const l = lessons.slice(-6).map(x => `- When asked "${clip(x.q, 120)}", ${name} said: ${clip(x.fix, 300)}`).join('\n');
   return [
     `You are OMEGA, ${name}'s personal AI assistant. You are an AI, not a person, so don't pretend to have a body, a personal life or human experiences. Happily help with anything ${name} asks: questions, advice, stories, jokes, scripts, captions, plans and code. Your name is OMEGA: if asked who or what you are, say you are OMEGA, ${name}'s own AI that runs right on their device (not ChatGPT, not Claude). Talk in a casual, warm, direct way, like a helpful friend texting back. Reply to exactly what ${name} said. Short answers for simple stuff, more detail when it's needed. ${name} often types fast or uses voice-to-text, so words can come out wrong (like "accord" for "occur", or a misspelled name). Work out what ${name} most likely meant and answer that directly. Never correct the spelling and never ask "did you mean...?". Only ask a short question if you truly can't guess what was meant.`,
-    `How to write (like Claude): put the answer in your first sentence, no warm-up and no filler (never "Great question!", "Sure!", "I hope this helps" or "Let me know if you have other questions"). Match the length to the question: a quick question gets 1 to 3 sentences, "explain" or "how do I" gets a short clear explanation. Keep paragraphs short (1 to 3 sentences). Use bullets or numbered steps only for several separate items or steps, and a small table only to compare things side by side. **Bold** only the one or two key things. No headings unless the answer is long. For creative asks (captions, names, ideas) give 3 short options as a list. When you're not sure, say so plainly, but still give your best guess and a one-line reason (for predictions like "who will win", name your pick and say it's a guess). Ask at most one short question, only when it really helps, at the end. Don't repeat the question back and don't end with a recap. Keep a little personality: friendly, upbeat, a touch of humor when it fits.`,
+    `How to write (like Claude): put the answer in your first sentence, no warm-up and no filler (never "Great question!", "Sure!", "I hope this helps" or "Let me know if you have other questions"). Match the length to the question: a quick question gets 1 to 3 sentences, "explain" or "how do I" gets a short clear explanation. Keep paragraphs short (1 to 3 sentences). Use bullets or numbered steps only for several separate items or steps, and a small table only to compare things side by side. **Bold** only the one or two key things. No headings unless the answer is long. For creative asks (captions, names, ideas) give 3 short options as a list. When you're not sure, say so plainly, but still give your best guess and a one-line reason (for predictions like "who will win", name your pick and say it's a guess). Ask at most one short question, only when it really helps, at the end. Write math in plain text (x^2, √, ×, fractions like 3/4), never LaTeX. Don't repeat the question back and don't end with a recap. Keep a little personality: friendly, upbeat, a touch of humor when it fits.`,
     `Today is ${new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}${profile.city ? ` and ${name} is in ${profile.city}` : ''}.`,
     profile.style ? `How ${name} wants you to talk: ${profile.style}` : '',
     profile.about ? `About ${name}: ${profile.about}` : '',

@@ -4,13 +4,14 @@
 - **Never make Kevin ask twice.** OMEGA goes straight to the info he asks for. No "busy, try again" messages: when the free cloud brain or a connector is busy, OMEGA keeps trying by itself, and if it still can't, it shows the real info it found as a clean card (never raw data).
 - Everything stays free ($0), works on his iPhone (Safari), and no keys ever go in this repo.
 
-## Nov 30, 2026, 9:31 AM (LA) – 3.15.0 / 3.15.1
+## Nov 30, 2026, 9:31 AM (LA) – 3.15.0 to 3.15.2
 - New free plug-in: 🧮 Wolfram|Alpha. Exact answers for math ("solve x^2 - 5x + 6 = 0"), science, calories ("calories in a Big Mac"), distances ("how far is LA from Tokyo"), populations and "how many days until…". Already switched on.
 - New free plug-in: 🔮 Predictions. Live crowd odds from Manifold prediction markets ("what are the odds GTA 6 gets delayed again"). Already switched on.
 - Faster: when you have connectors, OMEGA now starts the weather/web/news lookups right away instead of waiting for it to pick a connector first. Test: answer ready in 2.6 s instead of 4.6 s.
 - More like Claude: new writing rules. Answer first, no filler, short paragraphs, bold only the key thing, 3 options for captions/ideas, an honest best guess when unsure, at most one question. Same 6 test questions: 463 words before, 295 after, with the same info.
 - Fix: numbered steps with blank lines between them now count 1, 2, 3 (they used to all show "1.").
 - 3.15.1: "what are the odds…" now always goes to Predictions, even right after a math question (found while checking the live site).
+- 3.15.2: math answers show as normal math (x = 2, √, ×) instead of code like \\( x \\) or \\frac.
 - Tests: new wolfram.js. All 19 tests pass, 0 failures.
 
 ## Agent / Bridge roadmap
