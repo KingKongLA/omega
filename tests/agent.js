@@ -8,7 +8,7 @@ const pg=await b.newPage();const errs=[];pg.on('pageerror',e=>errs.push(e.messag
 await pg.emulate({viewport:{width:390,height:844,isMobile:true,hasTouch:true,deviceScaleFactor:2},userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1'});
 const sse=t=>'data: '+JSON.stringify({model:'m',choices:[{delta:{content:t},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n';
 const H={'access-control-allow-origin':'*','access-control-allow-headers':'content-type, accept, mcp-session-id, mcp-protocol-version'};
-let plan=[];const planCalls=[],answers=[],pages=[],mcp=[],geo=[],osrm=[],wolf=[];
+let plan=[],busyFinal=0;const planCalls=[],answers=[],pages=[],mcp=[],geo=[],osrm=[],wolf=[];
 await pg.setRequestInterception(true);
 pg.on('request',r=>{const u=r.url();
  if(/r\.jina\.ai\/https:\/\/(example\.com|news\.test)/.test(u)){pages.push(u);return r.respond({status:200,contentType:'text/plain',headers:H,body:'Title: News\n\nMarkdown Content:\nTOP STORY: Cats elected mayor of Exampleville.'})}
@@ -28,6 +28,7 @@ pg.on('request',r=>{const u=r.url();
    if(/OMEGA's agent planner/.test(sys)){planCalls.push({sys,last});const nx=plan.length?plan.shift():'{"done":true}';return r.respond({status:200,contentType:'text/event-stream',headers:HH,body:sse(nx)})}
    if(/decide which of the user's tools/.test(sys))return r.respond({status:200,contentType:'text/event-stream',headers:HH,body:sse('{"calls":[]}')});
    if(/long-term memory|standalone web search/.test(sys))return r.respond({status:200,contentType:'text/event-stream',headers:HH,body:sse('{"add":[]}')});
+   if(busyFinal>0){busyFinal--;return r.respond({status:429,contentType:'application/json',headers:HH,body:'{"error":{"message":"rate limit"}}'})}
    answers.push(typeof last==='string'?last:JSON.stringify(last));return r.respond({status:200,contentType:'text/event-stream',headers:HH,body:sse('final answer')})}
  r.continue()});
 await pg.goto(process.argv[2]);await new Promise(r=>setTimeout(r,4500));
@@ -91,6 +92,9 @@ check('Stop while asking: nothing runs and OMEGA stops',!mcp.some(x=>/list_files
 // 7b. a free brain that writes two steps at once: OMEGA takes the first one
 plan=['{"plan":"search","tool":"web_search","args":{"query":"x"}}{"plan":"read","tool":"read_page","args":{"url":"https://news.test/z"}}','{"done":true}'];a0=answers.length;const pc2=planCalls.length;await type('agent: find x for me');await waitIdle();
 check('two JSON steps in one reply: the first one runs (agent keeps going)',planCalls.length===pc2+2&&/AGENT RESULTS/.test(answers[a0]||'')&&/web_search/.test(answers[a0]||''),answers[a0]);
+// 7c. the free cloud is busy (429) for the final answer: OMEGA keeps trying by itself
+plan=['{"tool":"web_search","args":{"query":"y"}}','{"done":true}'];busyFinal=2;a0=answers.length;await type('agent: find y for me');await waitIdle();
+check('busy cloud at the end: OMEGA retries and still answers (no "try again")',(await ans())==='final answer'&&busyFinal===0,await ans());
 // 8. the planner is broken -> normal answer, no hang
 plan=['sorry I cannot do json'];a0=answers.length;await type('agent: who won the game');await waitIdle();
 check('broken planner falls back to a normal answer',answers.length===a0+1&&(await ans())==='final answer',await ans());

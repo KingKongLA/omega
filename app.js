@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.17.1';
+const VERSION = '3.17.2';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -2084,8 +2084,12 @@ async function agentRun(text, ui, turn) {
   if (stopFlag) { turn.text = obs.length ? 'Stopped. Here is what I had found so far:\n\n' + obs.map(o => clip(o.text, 600)).join('\n\n') : '(stopped)'; render(ui.ans, turn.text); return true; }
   const live = obs.length ? `AGENT RESULTS (you ran these steps just now for the task "${clip(task, 200)}"):\n\n` + obs.map((o, k) => `Step ${k + 1}: ${o.call}\n${clip(o.text, 3000)}`).join('\n\n') : '';
   step(ui, '✍️ Writing the answer');
-  try { await answerInCloud(task || text, live, null, ui, turn); }
-  catch (e) { if (stopFlag) { turn.text = turn.text || '(stopped)'; render(ui.ans, turn.text); return true; } turn.text = obs.length ? "The cloud brain is busy, so here's exactly what I found:\n\n" + obs.map(o => clip(o.text, 900)).join('\n\n') : 'The cloud brain is busy right now and I could not finish the steps.'; render(ui.ans, turn.text); }
+  let ok = false;
+  for (let i = 0; i < 4 && !ok && !stopFlag; i++) { // the free cloud allows only so many calls a minute: keep trying by itself (Kevin never asks twice)
+    if (i) { ui.wt.textContent = `☁️ The free cloud brain is busy. Still trying for you (${i}/3)…`; await sleep(5000 * i); cloudCoolUntil = 0; if (stopFlag) break; }
+    try { await answerInCloud(task || text, i < 2 ? live : clip(live, 6000), null, ui, turn); ok = true; } catch (e) { }
+  }
+  if (!ok) { if (stopFlag) { turn.text = turn.text || '(stopped)'; render(ui.ans, turn.text); return true; } turn.text = obs.length ? "The cloud brain is busy, so here's exactly what I found:\n\n" + obs.map(o => clip(o.text, 900)).join('\n\n') : 'The cloud brain is busy right now and I could not finish the steps.'; render(ui.ans, turn.text); }
   return true;
 }
 // ---- team mode: ask all your AI keys at once, then one of them combines the best parts ----

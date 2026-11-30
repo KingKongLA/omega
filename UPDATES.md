@@ -5,13 +5,14 @@
 - Everything stays free ($0), works on his iPhone (Safari), and no keys ever go in this repo.
 - **Look and feel like ChatGPT / Claude, not "AI-made".** Clean and plain: no emoji on buttons (simple line icons), no big logo tiles or heavy cards, quiet colors, one accent used sparingly. Every new screen must match this.
 
-## Nov 30, 2026, 12:25 PM (LA) – 3.17.0
+## Nov 30, 2026, 12:25 PM (LA) – 3.17.0 to 3.17.2
 - New: **Agent mode**. Start a message with "agent:" (or say "go to nytimes.com and tell me the top story"). OMEGA makes a plan, uses its tools one step at a time and shows every step, like Claude.
 - New: **permission cards**. Before OMEGA reads a website or uses a connector it asks: Allow once / Always allow / Deny. Risky things (delete, send, buy, post, install) can't be always-allowed and need a second "Are you sure?". Stop = Deny. Always-allowed items and a log of everything OMEGA did are in ☰ → 🧩 Plug-ins → Agent.
 - New free plug-in: 🚙 **Driving time** ("how long is the drive from LA to Vegas" → about 270 miles, 4 h 59 min with no traffic, plus a Google Maps link). Already switched on.
 - Faster: "Get a new answer" (and asking the same thing again within 90 s) reuses what OMEGA just looked up. Test: 2.0 s → 0.3 s.
 - 3.17.1 (same day, found on the live site): the free brain sometimes writes 2 steps at once, which made the agent give up. Now it takes the first step and keeps going, and "go to <site>" reads that site first.
-- Tests: new agent.js (31 checks). All 20 tests pass, 0 failures.
+- 3.17.2: if the free brain is busy when writing the agent's final answer, OMEGA keeps trying by itself instead of showing raw results.
+- Tests: new agent.js (32 checks). All 20 tests pass, 0 failures.
 
 ## Nov 30, 2026, 12:01 PM (LA) – 3.16.0
 - New look, closer to the ChatGPT and Claude apps (Kevin said the old one looked AI-made).
