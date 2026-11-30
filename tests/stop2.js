@@ -1,0 +1,10 @@
+const p=require('puppeteer-core');
+(async()=>{const b=await p.launch({executablePath:process.env.CHROME||'/usr/bin/google-chrome',headless:'new',userDataDir:'/tmp/chrome-profile-omega',protocolTimeout:900000,args:['--no-sandbox','--disable-gpu']});
+const pg=await b.newPage();const errs=[];pg.on('pageerror',e=>errs.push(e.message));
+await pg.emulate({viewport:{width:440,height:956,isMobile:true,hasTouch:true,deviceScaleFactor:1},userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1'});
+await pg.goto(process.argv[2]);await pg.waitForSelector('.sugg',{timeout:180000});
+const send=q=>pg.evaluate(q=>{const t=document.querySelector('#input');t.value=q;t.dispatchEvent(new Event('input'));document.querySelector('#send').click()},q);
+const idle=async ms=>{const t0=Date.now();while(Date.now()-t0<ms){if(!(await pg.evaluate(()=>document.querySelector('#send').getAttribute('aria-label')!=='Send')))return true;await new Promise(r=>setTimeout(r,500))}return false};
+await send('write a long story about a dragon who loves tacos');await new Promise(r=>setTimeout(r,4000));await pg.evaluate(()=>document.querySelector('#send').click());await idle(5000);
+await send('say hello in spanish');const t0=Date.now();const ok=await idle(400000);
+const a=await pg.evaluate(()=>[...document.querySelectorAll('.bot .ans')].map(x=>x.innerText.slice(0,80)));console.log('idle',ok,((Date.now()-t0)/1000)+'s',JSON.stringify(a.slice(-2)));console.log('errors',errs.join('|')||'none');await b.close()})();

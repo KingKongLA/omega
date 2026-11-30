@@ -1,0 +1,11 @@
+const p=require('puppeteer-core');
+(async()=>{const b=await p.launch({executablePath:process.env.CHROME||'/usr/bin/google-chrome',headless:'new',args:['--no-sandbox']});const pg=await b.newPage();
+let dialog=false;pg.on('dialog',d=>{dialog=true;d.dismiss()});
+await pg.goto(process.argv[2]);await new Promise(r=>setTimeout(r,5000));
+const bad='<img src=x onerror="window.__x=1;alert(1)"> **bold<script>window.__x=2</script>** [click](javascript:alert(1)) [ok](https://example.com/a"onmouseover="alert(1)) `<b onclick=alert(1)>` \n- <svg onload=alert(1)>\n```html\n<title>"><img src=x onerror=alert(1)></title><script>parent.__x=3</script>\n```';
+const chat={id:'cxss',title:'<img src=x onerror=alert(1)>',t:Date.now(),u:Date.now(),turns:[{role:'user',text:'<script>window.__x=4</script>'},{role:'assistant',live:'<img src=x onerror=alert(1)>',text:bad,sources:[{title:'<b>x</b>',url:'javascript:alert(1)'},{title:'"><img src=x onerror=alert(1)>',url:'https://e.com/"><img src=x onerror=alert(1)>'}]}]};
+await pg.evaluate(c=>localStorage.setItem('omega.chats',JSON.stringify([c])),chat);await pg.reload();await new Promise(r=>setTimeout(r,5000));await pg.evaluate(c=>{if(!document.querySelector('[data-open="cxss"]')){localStorage.setItem('omega.chats',JSON.stringify([c]));}},chat);await pg.reload();await new Promise(r=>setTimeout(r,3000));
+await pg.evaluate(()=>document.querySelector('[data-open="cxss"]').click());await new Promise(r=>setTimeout(r,800));
+await pg.evaluate(()=>document.querySelector('[data-play]').click());await new Promise(r=>setTimeout(r,800));
+const r=await pg.evaluate(()=>({x:window.__x,handlers:[...document.querySelectorAll('#col *, #chats *')].filter(e=>[...e.attributes].some(a=>/^on/i.test(a.name))).length,jsLinks:[...document.querySelectorAll('a')].filter(a=>/^javascript:/i.test(a.getAttribute('href')||'')).length,scripts:document.querySelectorAll('#col script').length}));
+console.log(JSON.stringify(r),'dialog shown:',dialog, (!r.x&&!r.handlers&&!r.jsLinks&&!r.scripts&&!dialog)?'SAFE':'PROBLEM');await b.close()})();
