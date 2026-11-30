@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.16.0';
+const VERSION = '3.17.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -741,7 +741,17 @@ async function mcpDirect(url, name, args, ms = 20000) {
     return out;
   } catch (e) { if (e.name === 'AbortError') throw new Error('took too long'); throw e; } finally { clearTimeout(t); }
 }
-const WOLFRAM_WHEN = /^(?![\s\S]*\b(code|app|game|script|program|function|website|essay|story|poem)\b)[\s\S]*\b(solve|integrate|integral of|derivative of|differentiate|factor(ize)?|simplify|limit of|equation|calculate|compute|wolfram|how far (is|away)|distance (from|between)|calories (in|of)|nutrition (facts|in|of)|how much (protein|sugar|fat|caffeine) (is )?in|protein in|caffeine in|population of|gdp of|square root|cube root|boiling point|melting point|molar mass|atomic (number|mass|weight)|speed of (light|sound)|how many (days|weeks|hours|minutes|seconds) (until|till|since|between|left)|days (until|till|since)|elevation of|how tall is (mount|mt\.?)|how old is the (earth|universe|sun)|chemical formula|half.?life of)\b/i;
+// "how long is the drive from LA to Vegas" -> ['LA', 'Vegas'] ("to Vegas" alone starts from your city)
+function drivePlaces(t) {
+  const s = t.replace(/[?!.]+\s*$/, '').replace(/\s+(by car|driving|right now|today|tonight|tomorrow|with traffic|bro|please|pls|real quick)\b.*$/i, '').trim();
+  const tidy = x => x.replace(/^(the |a |downtown )/i, '').replace(/\b(drive|driving|road ?trip|is it|is|take|takes)\b/gi, ' ').replace(/\s+/g, ' ').trim().replace(/^(to|from)\s+/i, '');
+  let m = s.match(/\bbetween\s+(.+?)\s+and\s+(.+)$/i) || s.match(/\bfrom\s+(.+?)\s+to\s+(.+)$/i);
+  if (m) return [tidy(m[1]), tidy(m[2])];
+  m = s.match(/\bto\s+(.+?)\s+from\s+(.+)$/i); if (m) return [tidy(m[2]), tidy(m[1])];
+  m = s.match(/^.*\bto\s+(.+)$/i); if (m) return [profile.city || 'Los Angeles', tidy(m[1])];
+  return [profile.city || 'Los Angeles', ''];
+}
+const WOLFRAM_WHEN = /^(?![\s\S]*\b(drive|driving|road ?trip|code|app|game|script|program|function|website|essay|story|poem)\b)[\s\S]*\b(solve|integrate|integral of|derivative of|differentiate|factor(ize)?|simplify|limit of|equation|calculate|compute|wolfram|how far (is|away)|distance (from|between)|calories (in|of)|nutrition (facts|in|of)|how much (protein|sugar|fat|caffeine) (is )?in|protein in|caffeine in|population of|gdp of|square root|cube root|boiling point|melting point|molar mass|atomic (number|mass|weight)|speed of (light|sound)|how many (days|weeks|hours|minutes|seconds) (until|till|since|between|left)|days (until|till|since)|elevation of|how tall is (mount|mt\.?)|how old is the (earth|universe|sun)|chemical formula|half.?life of)\b/i;
 const PLUGINS = [
   { id: 'dictionary', icon: '📖', name: 'Dictionary', desc: 'Definitions, how words are said, and examples', when: /\b(define|definition of|meaning of|what does [\w'-]+ mean|what is the meaning|how do you (say|pronounce))\b/i,
     run: async t => { const w = (afterWord(t, /(?:define|definition of|meaning of|pronounce)\s+(?:the word\s+)?["']?([\w'-]+)/i) || afterWord(t, /what does\s+["']?([\w'-]+)["']?\s+mean/i)).toLowerCase(); if (!w) throw new Error('no word'); const d = await fetchT('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w)); const e = d[0]; const lines = [`${e.word}${e.phonetic ? ' ' + e.phonetic : ''}`]; for (const m of e.meanings.slice(0, 3)) for (const x of m.definitions.slice(0, 2)) lines.push(`(${m.partOfSpeech}) ${x.definition}${x.example ? ' Example: "' + x.example + '"' : ''}`); const syn = [...new Set(e.meanings.flatMap(m => m.synonyms || []))].slice(0, 6); if (syn.length) lines.push('Similar words: ' + syn.join(', ')); return { label: 'Dictionary', text: 'DICTIONARY:\n' + lines.join('\n'), sources: [{ title: 'Free Dictionary', url: 'https://dictionaryapi.dev/' }] }; } },
@@ -811,6 +821,15 @@ const PLUGINS = [
       const hrs = d.daily.daylight_duration[i] / 3600, name = p.name + (p.admin1 ? ', ' + p.admin1 : '');
       const card = `🌅 ${name} ${tomorrow ? 'tomorrow' : 'today'}: sunrise ${hm(rise)}, sunset ${hm(set)} (local time). Golden hour starts about ${g(set)}. Daylight: ${Math.floor(hrs)}h ${Math.round(hrs % 1 * 60)}m.`;
       return { label: 'Sunrise and sunset', text: 'SUNRISE AND SUNSET (Open-Meteo):\n' + card, plain: card, sources: [{ title: 'Open-Meteo', url: 'https://open-meteo.com/' }] }; } },
+  { id: 'drive', icon: '🚙', name: 'Driving time', desc: 'How long a drive takes and how many miles (free open map data, no traffic)', when: /\b(how long (is|does|would|will|to)?\b.{0,30}\b(drive|driving)|(drive|driving) (from|to|time|distance|directions)|road ?trip (from|to|between)|how far .{0,40}\b(drive|driving|by car)|(drive|driving|by car)\b.{0,25}\b(how long|how far|how many (hours|miles)))\b/i,
+    run: async t => { const [a, b] = drivePlaces(t); if (!b) throw new Error('no destination');
+      const [pa, pb] = await Promise.all([geocode(a), geocode(b)]);
+      const d = await fetchT(`https://router.project-osrm.org/route/v1/driving/${pa.longitude},${pa.latitude};${pb.longitude},${pb.latitude}?overview=false`);
+      const r = d.routes && d.routes[0]; if (!r) throw new Error('no road route');
+      const mi = Math.round(r.distance / 1609.344), km = Math.round(r.distance / 1000), mins = Math.round(r.duration / 60), h = Math.floor(mins / 60), m = mins % 60;
+      const nm = p => p.name + (p.admin1 && p.admin1 !== p.name ? ', ' + p.admin1 : ''), time = h ? `${h} h ${m} min` : `${m} min`;
+      const card = `🚙 ${nm(pa)} → ${nm(pb)}: about ${mi} miles (${km} km), ${time} of driving with no traffic. Add time for traffic and stops.`;
+      return { label: 'Driving time', text: 'DRIVING ROUTE (OpenStreetMap / OSRM, no traffic):\n' + card, plain: card, sources: [{ title: 'Google Maps directions', url: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(nm(pa))}&destination=${encodeURIComponent(nm(pb))}&travelmode=driving` }] }; } },
   { id: 'wolfram', icon: '🧮', name: 'Wolfram|Alpha', desc: 'Exact answers for math (solve, integrals), science, nutrition (calories), distances, populations and more', when: WOLFRAM_WHEN,
     run: async t => { const q = clip(t.replace(/^(hey |yo |ok |omega,? )+/i, '').replace(/\b(please|pls|bro|for me|can you|could you|real quick)\b/gi, ' ').replace(/\s+/g, ' ').trim(), 200);
       const raw = await mcpDirect('https://agenttools.wolfram.com/mcp', 'WolframAlpha', { query: q });
@@ -1017,6 +1036,7 @@ function renderPlugins() {
   $('#plugCustom').innerHTML = P.custom.map((p, i) => `<div class="plugrow"><span class="pic">🧩</span><span class="ptx"><b>${esc(p.name)}</b><span>${esc(clip(p.desc || p.url, 90))}</span></span><button type="button" data-delcustom="${i}">Remove</button></div>`).join('') || '<p class="hint">None yet.</p>';
   $('#connList').innerHTML = P.conn.map((c, i) => `<div class="plugrow"><span class="pic">🔌</span><span class="ptx"><b>${esc(c.name)}</b><span>${c.tools && c.tools.length ? `${c.tools.length} tools: ${esc(clip(c.tools.map(t => t.name).join(', '), 90))}` : 'Not connected yet'}${c.err ? ' · ⚠️ ' + esc(clip(c.err, 60)) : ''}</span></span><span class="keybtns"><button type="button" data-reconn="${i}">Refresh</button><button type="button" data-delconn="${i}">Remove</button></span></div>`).join('') || '<p class="hint">None yet.</p>';
   $('#connCatalog').innerHTML = CONNECTOR_CATALOG.map((c, i) => { const has = P.conn.some(x => x.name === c.name); return `<div class="plugrow"><span class="pic">${c.icon}</span><span class="ptx"><b>${esc(c.name)}</b><span>${esc(c.desc)}${c.needsKey ? ' · 🔑 needs your key' : ''}</span></span><button type="button" class="${has ? '' : 'primary'}" data-addconn="${i}" ${has ? 'disabled' : ''}>${has ? 'Added ✓' : 'Add'}</button></div>`; }).join('');
+  renderAgent();
   $('#plugCount').textContent = P.on.length + P.custom.length + P.conn.length ? `${P.on.length + P.custom.length + P.conn.length} added` : '';
 }
 async function addConnector(c, msgEl) {
@@ -1030,7 +1050,18 @@ async function addConnector(c, msgEl) {
   catch (e) { msgEl.textContent = `Couldn't connect to ${item.name}: ${e.message}`; }
   renderPlugins();
 }
+function renderAgent() {
+  settings.allow = settings.allow || {};
+  $('#agentOn').checked = settings.agent !== false;
+  const al = Object.entries(settings.allow);
+  $('#agentAllow').innerHTML = al.length ? al.map(([k, t]) => `<div class="plugrow"><span class="pic">✓</span><span class="ptx"><b>Always allowed</b><span>${esc(t)}</span></span><button type="button" data-unallow="${esc(k)}">Remove</button></div>`).join('') : '<p class="hint">Nothing is always-allowed. OMEGA will ask every time.</p>';
+  const L = store.get('agentLog', []).slice(-20).reverse();
+  $('#agentLog').innerHTML = L.length ? L.map(x => `<li>${esc(new Date(x.t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}: ${esc(x.what)} · <b>${esc(x.result)}</b></li>`).join('') : '<li>Nothing yet.</li>';
+}
 function wirePlugins() {
+  $('#agentOn').onchange = e => { settings.agent = e.target.checked; plugSave(); };
+  $('#agentAllow').onclick = e => { const b = e.target.closest('[data-unallow]'); if (!b) return; delete settings.allow[b.dataset.unallow]; plugSave(); renderAgent(); };
+  $('#agentClear').onclick = () => { store.set('agentLog', []); renderAgent(); };
   $('#openPlug').onclick = () => { openSheet('#plugSheet'); renderPlugins(); };
   $('#plugBuiltin').onchange = e => { const k = e.target.dataset.tool; if (!k) return; settings.toolsOff[k] = !e.target.checked; plugSave(); };
   $('#plugCatalog').onclick = e => { const b = e.target.closest('[data-plug]'); if (!b) return; const P = plugSettings(), id = b.dataset.plug; P.on = P.on.includes(id) ? P.on.filter(x => x !== id) : [...P.on, id]; plugSave(); renderPlugins(); };
@@ -1968,6 +1999,88 @@ async function answerInCloud(text, live, att, ui, turn, media = []) {
   else ui.wt.textContent = `☁️ Answered by ${o.model === 'free cloud' ? 'the free cloud brain' : o.brain || CLOUD_NAME[cloudProvider()]}${o.model && o.model !== 'free cloud' ? ' (' + o.model.replace(/:free$/, '').replace(/^models\//, '') + ')' : ''}`;
   render(ui.ans, turn.text);
 }
+// ================= AGENT: OMEGA works in steps, and asks before it acts (like Claude) =================
+// plan → use a tool → look at the result → next step. Reading a site or using a connector asks first:
+// Allow once / Always allow / Deny. Risky things (delete, send, buy, post, install…) also ask "Are you sure?" and can never be always-allowed.
+const AGENT_WHEN = /^(?:hey |yo |ok |omega,? )*agent\b[:,]?\s+\S|\b(use your tools|step by step using (the )?(web|internet|tools)|work (it|this) out step by step|look (it|this|that) up and then|research .{3,80} (and|then) (compare|pick|make|write|tell)|(go to|open|visit|check) (https?:\/\/)?[\w-]+(\.[\w-]+)*\.(com|org|net|io|dev|app|gov|edu|co|ai)\b\S* and)\b/i;
+const AGENT_RISKY_WORDS = new Set('delete remove erase drop destroy overwrite send post publish tweet reply email buy order purchase pay checkout book reserve install uninstall upgrade update transfer create write edit modify move rename cancel subscribe run exec execute shell kill'.split(' '));
+const agentRisky = name => String(name).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).some(w => AGENT_RISKY_WORDS.has(w));
+const agentWanted = text => settings.agent !== false && AGENT_WHEN.test(text);
+const agentLogAdd = (what, result) => { const L = store.get('agentLog', []); L.push({ t: Date.now(), what: clip(what, 160), result }); store.set('agentLog', L.slice(-100)); };
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+// the permission card: resolves 'once' | 'always' | 'deny'. Nothing is ever approved without a tap (saved "Always allow" was a tap too).
+function askPermission(ui, p) {
+  settings.allow = settings.allow || {};
+  if (!p.risky && settings.allow[p.key]) { agentLogAdd(p.title, 'allowed (you said always)'); return Promise.resolve('always'); }
+  return new Promise(resolve => {
+    const card = document.createElement('div'); card.className = 'perm' + (p.risky ? ' risky' : '');
+    const done = (r, line) => { if (card._done) return; card._done = true; const i = stopWaiters.indexOf(onStop); if (i >= 0) stopWaiters.splice(i, 1); card.className = 'perm small'; card.innerHTML = ''; card.textContent = line; agentLogAdd(p.title, r === 'deny' ? 'denied' : r === 'always' ? 'always allowed' : 'allowed once'); resolve(r); };
+    const onStop = () => done('deny', `⛔ Stopped: ${p.title}`);
+    const ask1 = () => {
+      card.innerHTML = `<div class="ph">${p.risky ? '⚠️ ' : ''}OMEGA wants to <b>${esc(p.title)}</b></div>${p.detail ? `<div class="pd">${esc(clip(p.detail, 300))}</div>` : ''}<div class="pb"><button type="button" class="primary" data-p="once">Allow once</button>${p.risky ? '' : '<button type="button" data-p="always">Always allow</button>'}<button type="button" data-p="deny">Deny</button></div>`;
+    };
+    ask1(); stopWaiters.push(onStop);
+    card.onclick = e => {
+      const b = e.target.closest('[data-p]'); if (!b) return; const a = b.dataset.p;
+      if (a === 'deny' || a === 'no') return done('deny', `⛔ You said no: ${p.title}`);
+      if (a === 'always') { settings.allow[p.key] = p.title; store.set('settings', settings); return done('always', `✓ Always allowed: ${p.title}`); }
+      if (a === 'once' && p.risky) { card.innerHTML = `<div class="ph">⚠️ Are you sure? OMEGA will <b>${esc(p.title)}</b>.</div><div class="pd">This can change or send something for real, and it may not be undoable.</div><div class="pb"><button type="button" class="primary" data-p="sure">Yes, do it</button><button type="button" data-p="no">Cancel</button></div>`; return; }
+      return done('once', `✓ Allowed once: ${p.title}`);
+    };
+    ui.ans.before(card); toBottom();
+  });
+}
+function agentTools() {
+  const P = plugSettings(), T = [];
+  T.push({ name: 'web_search', args: '{"query":"search words"}', desc: 'search the internet (results + short snippets)', label: a => `🔎 Searching the web for "${clip(a.query, 50)}"`, run: a => toolWeb(String(a.query || '')) });
+  if (toolOn('read')) T.push({ name: 'read_page', args: '{"url":"https://..."}', desc: 'open a web page and read its text (asks the user first)', label: a => `📄 Reading ${hostOf(a.url) || 'a page'}`,
+    perm: a => ({ key: 'site:' + hostOf(a.url), title: `read pages on ${hostOf(a.url)}`, detail: a.url }), check: a => /^https?:\/\//i.test(String(a.url || '')) && hostOf(a.url) ? '' : 'read_page needs a full https:// link', run: a => toolRead(String(a.url)) });
+  if (toolOn('news')) T.push({ name: 'news', args: '{"query":"topic"}', desc: 'latest news headlines on a topic', label: a => `📰 Reading the news about "${clip(a.query, 40)}"`, run: a => toolNews(String(a.query || '')) });
+  if (toolOn('weather')) T.push({ name: 'weather', args: '{"place":"city"}', desc: 'weather forecast for a place', label: a => `🌤 Checking the weather in ${clip(a.place || profile.city || 'your city', 30)}`, run: a => toolWeather('weather in ' + (a.place || profile.city || 'Los Angeles')) });
+  for (const p of PLUGINS.filter(p => P.on.includes(p.id) && p.id !== 'trivia')) T.push({ name: 'plugin_' + p.id, args: '{"ask":"the question in plain words"}', desc: p.desc, label: () => `${p.icon} Using ${p.name}`, run: a => p.run(String(a.ask || '')) });
+  for (const c of P.conn.filter(c => !c.web)) for (const t of (c.tools || []).filter(t => !(connOf(c).hide && connOf(c).hide.test(t.name))).slice(0, 12)) {
+    const risky = agentRisky(t.name);
+    T.push({ name: (c.name.replace(/[^\w]+/g, '_') + '__' + t.name).slice(0, 64), args: JSON.stringify(shortSchema(t.schema).args), desc: clip(`${c.name}: ${t.description}`, 200), label: () => `🧩 Using ${c.name} (${t.name})`,
+      perm: a => ({ key: `tool:${c.name}:${t.name}`, risky, title: `use ${c.name} → ${t.name}`, detail: Object.keys(a || {}).length ? clip(JSON.stringify(a), 240) : '' }),
+      run: async a => ({ label: c.name, text: `${c.name.toUpperCase()} CONNECTOR, tool ${t.name}:\n` + clip(await mcpCall(c, t.name, a || {}), 5000), sources: [] }) });
+  }
+  return T;
+}
+async function agentRun(text, ui, turn) {
+  const tools = agentTools(), seen = new Set(), obs = []; let planned = false;
+  const task = text.replace(/^(?:hey |yo |ok |omega,? )*agent\b[:,]?\s*/i, '');
+  const sys = `You are OMEGA's agent planner. You get a task and tools. Work step by step: every reply picks ONE next tool call, or says you are done. You only know what the tool results tell you. Today is ${new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}${profile.city ? `; the user is in ${profile.city}` : ''}.\nTools (name args: what it does):\n` + tools.map(t => `- ${t.name} ${t.args}: ${t.desc}`).join('\n') +
+    '\nReply with ONLY one JSON object and nothing else:\n{"plan":"(first reply only) your plan in one short line","say":"what this step does, a few casual words","tool":"tool name","args":{...}}\nor, when you have enough to answer well (or nothing else would help): {"done":true}\nRules: at most 5 tool calls in total. Never repeat a call. After a search, read the most useful page if the snippets are not enough. If the user said no to something, do not ask for it again: find another way or finish.';
+  ui.work.hidden = false;
+  for (let i = 0; i < 6 && !stopFlag; i++) {
+    ui.wt.textContent = i ? `🤖 Looking at what I found… (step ${i + 1})` : '🤖 Planning the steps…';
+    const sofar = obs.length ? obs.map((o, k) => `#${k + 1} ${o.call}\n${clip(o.text, 2500)}`).join('\n\n') : '(nothing yet)';
+    let out = '';
+    try { out = await Promise.race([cloudChat([{ role: 'system', content: sys }, { role: 'user', content: `Task: ${task}\n\nResults so far:\n${clip(sofar, 9000)}\n\nYour next JSON:` }], { maxTokens: 400, temperature: 0, bg: true, onText: () => { } }), sleep(40000).then(() => '')]); } catch (e) { if (stopFlag) break; }
+    let j = null; try { j = JSON.parse((thinkStrip(out || '').match(/\{[\s\S]*\}/) || [''])[0]); } catch (e) { }
+    if (!j) { if (!planned) return false; break; } // the planner was busy or broken: the normal answer path takes over
+    if (!planned) { planned = true; step(ui, '🤖 Working on this in steps'); if (j.plan) step(ui, '📝 Plan: ' + clip(j.plan, 140)); }
+    if (j.done || !j.tool || obs.length >= 5) break;
+    const t = tools.find(x => x.name === j.tool), args = j.args && typeof j.args === 'object' ? j.args : {}, call = `${j.tool} ${JSON.stringify(args)}`;
+    if (!t) { obs.push({ call, text: `There is no tool called ${j.tool}.` }); continue; }
+    if (seen.has(call)) break; seen.add(call);
+    const bad = t.check && t.check(args); if (bad) { obs.push({ call, text: bad }); continue; }
+    if (t.perm) {
+      const p = t.perm(args); step(ui, `🔐 Asking you: ${p.title}`); ui.wt.textContent = '🔐 Waiting for your OK…';
+      const ok = await askPermission(ui, p);
+      if (ok === 'deny') { step(ui, `⛔ Skipped: ${p.title}`); obs.push({ call, text: 'The user said NO to this. Do not do it or ask again.' }); if (stopFlag) break; continue; }
+    }
+    step(ui, t.label(args)); ui.wt.textContent = j.say ? '🤖 ' + clip(j.say, 80) : t.label(args);
+    try { const r = await Promise.race([t.run(args), sleep(30000).then(() => { throw new Error('took too long'); })]); obs.push({ call, text: r.text }); (r.sources || []).forEach(s => turn.sources.push(s)); step(ui, `✓ ${r.label || t.name} done`); if (t.perm) agentLogAdd(t.label(args), 'done'); }
+    catch (e) { obs.push({ call, text: 'FAILED: ' + clip(e.message, 120) }); step(ui, `⚠️ ${t.name} didn't work (${clip(e.message, 40)})`); if (t.perm) agentLogAdd(t.label(args), 'failed: ' + clip(e.message, 60)); }
+  }
+  if (stopFlag) { turn.text = obs.length ? 'Stopped. Here is what I had found so far:\n\n' + obs.map(o => clip(o.text, 600)).join('\n\n') : '(stopped)'; render(ui.ans, turn.text); return true; }
+  const live = obs.length ? `AGENT RESULTS (you ran these steps just now for the task "${clip(task, 200)}"):\n\n` + obs.map((o, k) => `Step ${k + 1}: ${o.call}\n${clip(o.text, 3000)}`).join('\n\n') : '';
+  step(ui, '✍️ Writing the answer');
+  try { await answerInCloud(task || text, live, null, ui, turn); }
+  catch (e) { if (stopFlag) { turn.text = turn.text || '(stopped)'; render(ui.ans, turn.text); return true; } turn.text = obs.length ? "The cloud brain is busy, so here's exactly what I found:\n\n" + obs.map(o => clip(o.text, 900)).join('\n\n') : 'The cloud brain is busy right now and I could not finish the steps.'; render(ui.ans, turn.text); }
+  return true;
+}
 // ---- team mode: ask all your AI keys at once, then one of them combines the best parts ----
 const teamKeys = () => cloudKeys().filter(k => !NO_PHONE[keyProvider(k)] && !(keyCool[k] > Date.now()));
 function teamWanted(text, codeMode, deep) {
@@ -2077,6 +2190,9 @@ function setBusy(b) { busy = b; sendBtn.innerHTML = b ? STOP_SVG : SEND_SVG; sen
 let enginePending = null; const stopWaiters = [];
 sendBtn.onclick = () => { if (busy) { stopFlag = true; stopWaiters.splice(0).forEach(f => f()); try { engine && engine.stop(); } catch (e) { } try { cloudAborts.forEach(c => c.abort()); } catch (e) { } if (videoBusy && window.OMEGA_VIDEO) OMEGA_VIDEO.release().catch(() => { }); try { cloudAbort && cloudAbort.abort(); } catch (e) { } } else send(); };
 
+// short-lived cache of live lookups (same question within 90 s): no waiting twice for the same weather, scores or search
+const liveCache = new Map(), LIVE_TTL = 90000;
+const liveKey = (id, text, qtext) => /^(weather|news|web|wiki|sports|stocks|crypto|currency|read|research)$/.test(id) || (/^plug:/.test(id) && id !== 'plug:trivia') ? id + '\u0001' + String(text).trim().toLowerCase() + '\u0001' + String(qtext).trim().toLowerCase() : '';
 async function send(opts = {}) {
   if (busy) return;
   const att = opts.redo ? opts.att : attachment; // files the user attached (photos, a video, a PDF or text files)
@@ -2150,13 +2266,15 @@ async function send(opts = {}) {
     if (/^(what'?s|whats|what is|what was|what'?s|do you know|do you remember|remember|you remember|tell me)\s+my name\b|^who am i\b|\bwhat(?:'?s| is| was) my name\b/i.test(text) && profile.name) { turn.text = `Your name is ${profile.name}.`; render(ui.ans, turn.text); return; }
     // "what can you do?": a real list of OMEGA's abilities (the brain itself doesn't know them)
     if (!att && /^(?:yo |hey |so |ok |omega,? )*(?:what can (?:you|omega) do|what (?:are|r) (?:your|omega'?s) (?:features|abilities|skills)|what do you do|how do i use (?:you|omega|this)|help|what can i (?:ask|do with) (?:you|omega|this))\??$/i.test(text.trim())) {
-      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
+      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
       render(ui.ans, turn.text); return;
     }
     const pic = att ? null : pictureRequest(text);
     if (pic) { await makePicture(pic, ui, turn); return; }
     const math = att ? null : quickMath(text);
     if (math) { turn.text = math; render(ui.ans, turn.text); return; } // exact, instant, no brain needed
+    // agent: bigger jobs run in steps (plan → tool → look → next), asking before it reads a site or uses a connector
+    if (!att && !rem && cloudOn() && navigator.onLine !== false && agentWanted(text) && await agentRun(text, ui, turn)) return;
     // live info first, so OMEGA can still help even if the brain can't start
     let live = '', liveShown = '';
     const P0 = plugSettings(), anyPlug = P0.on.length + P0.custom.length + P0.conn.length > 0;
@@ -2169,7 +2287,10 @@ async function send(opts = {}) {
       const started = new Map(), stepped = new Set(), q40 = clip(cleanQuery(qtext) || qtext, 48);
       const STEP = { weather: '🌤 Checking the weather', news: `📰 Reading the latest news about "${q40}"`, web: `🔎 Searching the web for "${q40}"`, wiki: `📚 Looking up "${q40}"`, sports: '🏟 Checking live scores on ESPN', stocks: '📈 Checking live stock prices', crypto: '🪙 Checking crypto prices', currency: '💱 Checking exchange rates', time: '🕒 Checking the time', read: '📖 Reading the page you sent', research: `🔬 Researching "${q40}": 3 searches, then reading the top pages` };
       const showStep = t => { if (!stepped.has(t)) { stepped.add(t); step(ui, t[2] || STEP[t[0]] || `🔎 Looking up ${t[0]}`); } };
-      const kick = list => list.forEach(t => { if (!started.has(t)) { showStep(t); const p = Promise.resolve().then(t[1]); p.catch(() => { }); started.set(t, p); } });
+      const kick = list => list.forEach(t => { if (!started.has(t)) { // a lookup done in the last 90 s (same question) is reused: "Try again" and repeats answer right away
+        const ck = liveKey(t[0], text, qtext), hit = ck && liveCache.get(ck);
+        if (hit && Date.now() - hit.t < LIVE_TTL) { stepped.add(t); step(ui, `⚡ ${hit.v.label || t[0]}: using what I checked ${Math.max(1, Math.round((Date.now() - hit.t) / 1000))}s ago`); started.set(t, Promise.resolve(hit.v)); return; }
+        showStep(t); const p = Promise.resolve().then(t[1]); p.catch(() => { }); if (ck) p.then(v => { if (v && v.text) { liveCache.set(ck, { t: Date.now(), v }); if (liveCache.size > 40) liveCache.delete(liveCache.keys().next().value); } }, () => { }); started.set(t, p); } });
       if (!offlineish && anyPlug) {
         tools.push(...catalogTools(text, qtext));
         if (tools.some(t => ['web', 'news', 'research'].includes(t[0]))) tools.push(...webConnectorTools(qtext));

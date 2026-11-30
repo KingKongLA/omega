@@ -283,3 +283,13 @@ body{font:16px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sys
 .acts button.on{color:var(--ink)}
 .acts button.on svg{fill:currentColor;fill-opacity:.15}
 .work{opacity:.85;font-size:13px}
+/* agent permission cards (Allow once / Always allow / Deny) */
+.perm{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:8px 0;font-size:14.5px;background:var(--bg)}
+.perm.risky{border-color:#d97706}
+.perm .ph{line-height:1.4}
+.perm .pd{color:var(--mute);font-size:13px;margin-top:4px;word-break:break-all}
+.perm .pb{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.perm .pb button{min-height:36px;padding:0 14px;border-radius:99px;border:1px solid var(--line);font-size:14px;color:var(--ink)}
+.perm .pb button.primary{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.perm.small{border:0;padding:2px 0;margin:2px 0 6px;color:var(--mute);font-size:13px;background:transparent}
+.agentlog{font-size:12.5px;color:var(--mute);max-height:220px;overflow:auto;margin:6px 0;padding-left:18px}

@@ -5,6 +5,13 @@
 - Everything stays free ($0), works on his iPhone (Safari), and no keys ever go in this repo.
 - **Look and feel like ChatGPT / Claude, not "AI-made".** Clean and plain: no emoji on buttons (simple line icons), no big logo tiles or heavy cards, quiet colors, one accent used sparingly. Every new screen must match this.
 
+## Nov 30, 2026, 12:25 PM (LA) – 3.17.0
+- New: **Agent mode**. Start a message with "agent:" (or say "go to nytimes.com and tell me the top story"). OMEGA makes a plan, uses its tools one step at a time and shows every step, like Claude.
+- New: **permission cards**. Before OMEGA reads a website or uses a connector it asks: Allow once / Always allow / Deny. Risky things (delete, send, buy, post, install) can't be always-allowed and need a second "Are you sure?". Stop = Deny. Always-allowed items and a log of everything OMEGA did are in ☰ → 🧩 Plug-ins → Agent.
+- New free plug-in: 🚙 **Driving time** ("how long is the drive from LA to Vegas" → about 270 miles, 4 h 59 min with no traffic, plus a Google Maps link). Already switched on.
+- Faster: "Get a new answer" (and asking the same thing again within 90 s) reuses what OMEGA just looked up. Test: 2.0 s → 0.3 s.
+- Tests: new agent.js (29 checks). All 20 tests pass, 0 failures.
+
 ## Nov 30, 2026, 12:01 PM (LA) – 3.16.0
 - New look, closer to the ChatGPT and Claude apps (Kevin said the old one looked AI-made).
 - Home screen: no orange logo tile, no extra lines. Just a calm greeting in a classic font and small suggestion buttons.
@@ -25,8 +32,8 @@
 
 ## Agent / Bridge roadmap
 Goal: OMEGA can use Kevin's PC, run code, browse and look at pages, always asking first (Allow once / Always allow / Deny, plus "Are you sure?" for risky things).
-- [ ] 1. Permission cards + agent loop in OMEGA (plan → tool → look → next step, steps shown like Claude). NEXT.
-- [ ] 2. Browse plug-in that reads pages for real and describes page images (free vision model).
+- [x] 1. Permission cards + agent loop in OMEGA (3.17.0): "agent:" messages, plan → tool → look → next (max 5 tools), Allow once / Always allow / Deny, risky = no always + "Are you sure?", Stop = deny, action log + always-allowed list in Plug-ins. Tools: web_search, read_page (asks per site), news, weather, every plug-in, connector tools (ask per tool). Code: AGENT_WHEN, askPermission, agentTools, agentRun in app.js; test tests/agent.js.
+- [ ] 2. Browse plug-in that reads pages for real and describes page images (free vision model). NEXT: give the agent a "look at images on the page" tool (Jina Reader can return image links; describe them with a free vision brain when a key that sees is saved), and let "go to <site>" work without "agent:".
 - [ ] 3. bridge/ helper for Windows (OMEGA Bridge, local MCP server, pairing secret, folder allow-list, action log) with read-only tools: list/read files, screenshot.
 - [ ] 4. Run code + write files, with permission cards and double confirm.
 - [ ] 5. Browser control (Playwright): open, click, type.

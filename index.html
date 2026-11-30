@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=53">
+<link rel="stylesheet" href="style.css?v=54">
 </head>
 <body>
 <div class="app" id="app">
@@ -136,6 +136,13 @@
   <div class="row"><button class="btn" id="addCustom">Add plug-in</button></div>
   <p class="hint" id="customMsg"></p>
   <div id="plugCustom" class="pluglist"></div>
+  <h3>Agent (works in steps)</h3>
+  <p class="hint">For bigger jobs OMEGA plans, uses its tools one step at a time and shows each step. It always asks before it reads a website or uses a connector (Allow once / Always allow / Deny), and asks "Are you sure?" before anything that deletes, sends, buys or posts. Start a message with "agent:" or ask for a multi-step job, like "go to nytimes.com and tell me the top story".</p>
+  <label class="plugrow"><span class="ptx"><b>Let OMEGA work in steps</b><span>Needs the cloud brain</span></span><input type="checkbox" id="agentOn"></label>
+  <div id="agentAllow" class="pluglist"></div>
+  <p class="hint">What OMEGA did (newest first):</p>
+  <ul id="agentLog" class="agentlog"></ul>
+  <div class="row"><button class="btn" id="agentClear">Clear the log</button></div>
   <h3>Built-in skills</h3>
   <p class="hint">Turn off any you don't want OMEGA to use.</p>
   <div id="plugBuiltin" class="pluglist"></div>
@@ -147,7 +154,7 @@
   <div class="row"><button class="btn pri" id="fbSave">Save lesson</button></div>
 </div>
 
-<script src="video.js?v=53" defer></script>
-<script type="module" src="app.js?v=53"></script>
+<script src="video.js?v=54" defer></script>
+<script type="module" src="app.js?v=54"></script>
 </body>
 </html>
