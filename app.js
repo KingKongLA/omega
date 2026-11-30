@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.17.0';
+const VERSION = '3.17.1';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -2046,18 +2046,25 @@ function agentTools() {
   }
   return T;
 }
+// the first whole {...} in a reply (free brains sometimes write several JSON objects in a row)
+function firstJSON(s) {
+  const i = s.indexOf('{'); if (i < 0) return '';
+  let d = 0, q = false, esc2 = false;
+  for (let k = i; k < s.length; k++) { const c = s[k]; if (q) { if (esc2) esc2 = false; else if (c === '\\') esc2 = true; else if (c === '"') q = false; continue; } if (c === '"') q = true; else if (c === '{') d++; else if (c === '}' && --d === 0) return s.slice(i, k + 1); }
+  return '';
+}
 async function agentRun(text, ui, turn) {
   const tools = agentTools(), seen = new Set(), obs = []; let planned = false;
   const task = text.replace(/^(?:hey |yo |ok |omega,? )*agent\b[:,]?\s*/i, '');
   const sys = `You are OMEGA's agent planner. You get a task and tools. Work step by step: every reply picks ONE next tool call, or says you are done. You only know what the tool results tell you. Today is ${new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}${profile.city ? `; the user is in ${profile.city}` : ''}.\nTools (name args: what it does):\n` + tools.map(t => `- ${t.name} ${t.args}: ${t.desc}`).join('\n') +
-    '\nReply with ONLY one JSON object and nothing else:\n{"plan":"(first reply only) your plan in one short line","say":"what this step does, a few casual words","tool":"tool name","args":{...}}\nor, when you have enough to answer well (or nothing else would help): {"done":true}\nRules: at most 5 tool calls in total. Never repeat a call. After a search, read the most useful page if the snippets are not enough. If the user said no to something, do not ask for it again: find another way or finish.';
+    '\nReply with ONLY one JSON object and nothing else:\n{"plan":"(first reply only) your plan in one short line","say":"what this step does, a few casual words","tool":"tool name","args":{...}}\nor, when you have enough to answer well (or nothing else would help): {"done":true}\nRules: at most 5 tool calls in total. Never repeat a call. If the task names a website or link, read that page first (read_page with the full https:// address). After a search, read the most useful page if the snippets are not enough. If the user said no to something, do not ask for it again: find another way or finish.';
   ui.work.hidden = false;
   for (let i = 0; i < 6 && !stopFlag; i++) {
     ui.wt.textContent = i ? `🤖 Looking at what I found… (step ${i + 1})` : '🤖 Planning the steps…';
     const sofar = obs.length ? obs.map((o, k) => `#${k + 1} ${o.call}\n${clip(o.text, 2500)}`).join('\n\n') : '(nothing yet)';
     let out = '';
     try { out = await Promise.race([cloudChat([{ role: 'system', content: sys }, { role: 'user', content: `Task: ${task}\n\nResults so far:\n${clip(sofar, 9000)}\n\nYour next JSON:` }], { maxTokens: 400, temperature: 0, bg: true, onText: () => { } }), sleep(40000).then(() => '')]); } catch (e) { if (stopFlag) break; }
-    let j = null; try { j = JSON.parse((thinkStrip(out || '').match(/\{[\s\S]*\}/) || [''])[0]); } catch (e) { }
+    let j = null; try { j = JSON.parse(firstJSON(thinkStrip(out || ''))); } catch (e) { } // some free brains write two or three steps at once: take the first
     if (!j) { if (!planned) return false; break; } // the planner was busy or broken: the normal answer path takes over
     if (!planned) { planned = true; step(ui, '🤖 Working on this in steps'); if (j.plan) step(ui, '📝 Plan: ' + clip(j.plan, 140)); }
     if (j.done || !j.tool || obs.length >= 5) break;
@@ -2274,7 +2281,7 @@ async function send(opts = {}) {
     const math = att ? null : quickMath(text);
     if (math) { turn.text = math; render(ui.ans, turn.text); return; } // exact, instant, no brain needed
     // agent: bigger jobs run in steps (plan → tool → look → next), asking before it reads a site or uses a connector
-    if (!att && !rem && cloudOn() && navigator.onLine !== false && agentWanted(text) && await agentRun(text, ui, turn)) return;
+    if (!att && !rem && cloudOn() && navigator.onLine !== false && agentWanted(text)) { if (await agentRun(text, ui, turn)) return; text = text.replace(/^(?:hey |yo |ok |omega,? )*agent\b[:,]?\s*/i, '') || text; } // planner busy: answer the normal way
     // live info first, so OMEGA can still help even if the brain can't start
     let live = '', liveShown = '';
     const P0 = plugSettings(), anyPlug = P0.on.length + P0.custom.length + P0.conn.length > 0;

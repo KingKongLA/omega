@@ -88,9 +88,13 @@ check('Yes, do it: the delete runs once',mcp.filter(x=>/delete_file/.test(x)).le
 plan=['{"tool":"Files__list_files","args":{}}','{"done":true}'];await type('agent: list my files with the files connector');await waitCard();
 await pg.evaluate(()=>document.querySelector('#send').click());const sm=await waitIdle();
 check('Stop while asking: nothing runs and OMEGA stops',!mcp.some(x=>/list_files/.test(x))&&sm<5000,mcp);
+// 7b. a free brain that writes two steps at once: OMEGA takes the first one
+plan=['{"plan":"search","tool":"web_search","args":{"query":"x"}}{"plan":"read","tool":"read_page","args":{"url":"https://news.test/z"}}','{"done":true}'];a0=answers.length;const pc2=planCalls.length;await type('agent: find x for me');await waitIdle();
+check('two JSON steps in one reply: the first one runs (agent keeps going)',planCalls.length===pc2+2&&/AGENT RESULTS/.test(answers[a0]||'')&&/web_search/.test(answers[a0]||''),answers[a0]);
 // 8. the planner is broken -> normal answer, no hang
 plan=['sorry I cannot do json'];a0=answers.length;await type('agent: who won the game');await waitIdle();
 check('broken planner falls back to a normal answer',answers.length===a0+1&&(await ans())==='final answer',await ans());
+check('the fallback answer is asked without the "agent:" word',!/agent:/.test(answers[a0]||''),answers[a0]);
 // 9. Driving time plug-in
 a0=answers.length;await type('how long is the drive from LA to Vegas');await waitIdle();
 const live=await pg.evaluate(()=>{const L=[...document.querySelectorAll('.bot')].pop().querySelector('.live');return L&&!L.hidden?L.textContent:''});

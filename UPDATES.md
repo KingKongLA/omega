@@ -10,7 +10,8 @@
 - New: **permission cards**. Before OMEGA reads a website or uses a connector it asks: Allow once / Always allow / Deny. Risky things (delete, send, buy, post, install) can't be always-allowed and need a second "Are you sure?". Stop = Deny. Always-allowed items and a log of everything OMEGA did are in ☰ → 🧩 Plug-ins → Agent.
 - New free plug-in: 🚙 **Driving time** ("how long is the drive from LA to Vegas" → about 270 miles, 4 h 59 min with no traffic, plus a Google Maps link). Already switched on.
 - Faster: "Get a new answer" (and asking the same thing again within 90 s) reuses what OMEGA just looked up. Test: 2.0 s → 0.3 s.
-- Tests: new agent.js (29 checks). All 20 tests pass, 0 failures.
+- 3.17.1 (same day, found on the live site): the free brain sometimes writes 2 steps at once, which made the agent give up. Now it takes the first step and keeps going, and "go to <site>" reads that site first.
+- Tests: new agent.js (31 checks). All 20 tests pass, 0 failures.
 
 ## Nov 30, 2026, 12:01 PM (LA) – 3.16.0
 - New look, closer to the ChatGPT and Claude apps (Kevin said the old one looked AI-made).
