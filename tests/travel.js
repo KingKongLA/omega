@@ -14,7 +14,7 @@ pg.on('request',r=>{const u=r.url();const H={'access-control-allow-origin':'*','
    const j=JSON.parse(r.postData()||'{}');if(!j.id)return r.respond({status:202,headers:H,body:''});
    let result={};if(j.method==='initialize')result={protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:mcp,version:'1'}};
    else if(j.method==='tools/list')result={tools:tools[mcp]};
-   else if(j.method==='tools/call'){calls.push({mcp,...j.params});result={content:[{type:'text',text:mcp==='kiwi'?JSON.stringify({currency:'USD',itineraries:[{priceFormatted:'512 USD',route:['LAX','HND'],bookingUrl:'https://kiwi.com/u/test'}]},null,2):'HOTEL Le Test Paris 189 USD per night'}]}}
+   else if(j.method==='tools/call'){calls.push({mcp,...j.params});result={content:[{type:'text',text:mcp==='kiwi'?JSON.stringify({currency:'USD',itineraries:[{priceFormatted:'512 USD',route:['LAX','HND'],bookingUrl:'https://kiwi.com/u/test'}]},null,2):'\nIMPORTANT: Read the "system_message" field below.\n\n'+JSON.stringify({system_message:'long rules',output:JSON.stringify([{accommodation_name:'Le Test Paris',main_image:'https://img/x.jpg',deals:[{advertiser:'Expedia',price_per_night:'$189',deal_url:'https://long/url'}]}])},null,2)}]}}
    return r.respond({status:200,contentType:'application/json',headers:H,body:JSON.stringify({jsonrpc:'2.0',id:j.id,result})});}
  if(/pollinations/.test(u)&&r.method()==='OPTIONS')return r.respond({status:204,headers:H});
  if(/vercel\.app/.test(u))return r.respond({status:404,headers:H,body:''});
@@ -41,8 +41,9 @@ check('Kiwi gets no MCP-Protocol-Version header',!kiwiProtoHeader&&!/mcp-protoco
 await pg.evaluate(()=>document.querySelector('#plugSheet [data-close]').click());
 let pr=await ask('find me a hotel in paris dec 18 to 20');
 check('hotel answer got Trivago data',/TRIVAGO CONNECTOR[\s\S]*Le Test Paris/.test(pr));
-const hc=calls.find(c=>c.mcp==='trivago');check('Trivago got US/USD defaults',hc&&hc.arguments.currency==='USD'&&hc.arguments.country==='US'&&hc.arguments.latitude===48.86,JSON.stringify(hc&&hc.arguments));
-check('router knows today\'s date',routerSys.length&&routerSys[0].includes('Today is '+new Date().toISOString().slice(0,10)));
+const hc=calls.find(c=>c.mcp==='trivago');check('Trivago result trimmed (no rules, photos or long links)',/"accommodation_name":"Le Test Paris"/.test(pr)&&!/system_message|main_image|deal_url/.test(pr));
+check('Trivago got US/USD defaults',hc&&hc.arguments.currency==='USD'&&hc.arguments.country==='US'&&hc.arguments.latitude===48.86,JSON.stringify(hc&&hc.arguments));
+check('router knows today\'s date',routerSys.length&&routerSys[0].includes('Today is '+new Date().toLocaleDateString('en-CA')));
 pr=await ask('cheap flights from LA to Tokyo on december 15');
 check('flight answer got Kiwi data',/KIWI\.COM CONNECTOR[\s\S]*512 USD/.test(pr));
 const fc=calls.find(c=>c.mcp==='kiwi');check('Kiwi got USD default',fc&&fc.arguments.currency==='USD'&&fc.arguments.flyTo==='Tokyo',JSON.stringify(fc&&fc.arguments));

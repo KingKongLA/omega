@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.11.1';
+const VERSION = '3.11.2';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -759,8 +759,8 @@ const CONNECTOR_CATALOG = [
   { name: 'Cloudflare Docs', icon: '☁️', url: 'https://docs.mcp.cloudflare.com/mcp', desc: 'Help with Cloudflare websites and hosting' },
   { name: 'Firecrawl', icon: '🔥', url: 'https://mcp.firecrawl.dev/mcp', keyUrl: 'https://mcp.firecrawl.dev/v2/mcp', keyNote: 'Free a few times a day; for more, paste your Firecrawl key (firecrawl.dev)', desc: 'Reads and searches websites, even tricky pages' },
   { name: 'Tavily', icon: '🧭', url: 'https://mcp.tavily.com/mcp/?tavilyApiKey={key}', needsKey: 'Paste your free Tavily key (tavily.com → API keys)', desc: 'Search made for AI: news, research and facts with sources' },
-  { name: 'Trivago', icon: '🏨', url: 'https://mcp.trivago.com/mcp', desc: 'Hotels: live prices from the big booking sites for any city and dates', when: /\b(hotels?|motels?|resorts?|hostels?|airbnb|places? to stay|where (should|can|to) (i|we) stay|accommodations?|lodging|book a room)\b/i, defaults: { country: 'US', currency: 'USD', language: 'EN_US' }, max: 14000 },
-  { name: 'Kiwi.com', icon: '✈️', url: 'https://mcp.kiwi.com', desc: 'Flights: cheapest and fastest flights between any two cities, with booking links', when: /\b(flights?|fly(ing)? (to|from|out)|plane tickets?|airfare|air fare|cheap(est)? (tickets? )?to)\b/i, defaults: { currency: 'USD', locale: 'en' }, bare: true, hide: /feedback/i, max: 10000 },
+  { name: 'Trivago', icon: '🏨', url: 'https://mcp.trivago.com/mcp', desc: 'Hotels: live prices from the big booking sites for any city and dates', when: /\b(hotels?|motels?|resorts?|hostels?|airbnb|places? to stay|where (should|can|to) (i|we) stay|accommodations?|lodging|book a room)\b/i, defaults: { country: 'US', currency: 'USD', language: 'EN_US' }, drop: ['system_message', 'main_image', 'deal_url', 'price_attributes', 'latitude', 'longitude', 'accommodation_id', 'arrival', 'departure'], max: 8000 },
+  { name: 'Kiwi.com', icon: '✈️', url: 'https://mcp.kiwi.com', desc: 'Flights: cheapest and fastest flights between any two cities, with booking links', when: /\b(flights?|fly(ing)? (to|from|out)|plane tickets?|airfare|air fare|cheap(est)? (tickets? )?to)\b/i, defaults: { currency: 'USD', locale: 'en' }, bare: true, hide: /feedback/i, drop: ['imageId', 'id', 'searchTimeMs', 'fromName', 'toName', 'fromCountry', 'toCountry', 'fromCity', 'toCity', 'cabinClass', 'durationSeconds'], max: 7000 },
   { name: 'Zapier', icon: '⚡', url: '', needsKey: 'Go to mcp.zapier.com, make your MCP server, copy its address and paste it in the address box', desc: 'Connect 8,000+ apps (Gmail, Sheets, Calendar…) through your Zapier account', manual: true },
 ];
 const connOf = c => CONNECTOR_CATALOG.find(x => x.name === c.name) || {};
@@ -804,9 +804,14 @@ async function mcpCall(c, name, args) {
   let r;
   try { r = await mcpRPC(c, 'tools/call', { name, arguments: args || {} }); }
   catch (e) { if (e.status === 400 || e.status === 404 || /session/i.test(e.message)) { await mcpConnect(c); r = await mcpRPC(c, 'tools/call', { name, arguments: args || {} }); } else throw e; }
-  const out = (r.content || []).map(p => p.type === 'text' ? p.text : p.type === 'resource' && p.resource ? p.resource.text || '' : '').map(x => { try { return JSON.stringify(JSON.parse(x)); } catch (_) { return x; } }).join('\n'); // squeeze JSON so more results fit
+  const out = (r.content || []).map(p => p.type === 'text' ? p.text : p.type === 'resource' && p.resource ? p.resource.text || '' : '').map(x => squeezeJSON(x, connOf(c).drop)).join('\n'); // squeeze JSON so more results fit
   if (r.isError) throw new Error(clip(out || 'the tool failed', 120));
   return out;
+}
+// tool results are often pretty-printed JSON (sometimes after a line of text): make it compact and drop fields we don't need
+function squeezeJSON(x, drop) {
+  const i = x.trim().startsWith('{') || x.trim().startsWith('[') ? -1 : x.indexOf('\n{');
+  try { const j = JSON.parse(i < 0 ? x : x.slice(i + 1)); const walk = o => { if (!o || typeof o !== 'object') return o; if (Array.isArray(o)) return o.map(walk); for (const k of Object.keys(o)) { if ((drop || []).includes(k)) { delete o[k]; continue; } if (typeof o[k] === 'string' && /^\s*[[{]/.test(o[k])) try { o[k] = JSON.parse(o[k]); } catch (_) { } o[k] = walk(o[k]); } return o; }; walk(j); const pre = i < 0 ? '' : x.slice(0, i).trim(); return (pre && !(drop || []).some(k => pre.includes(k)) ? pre + '\n' : '') + JSON.stringify(j); } catch (_) { return x; }
 }
 const shortSchema = s => { const p = (s && s.properties) || {}; const o = {}; for (const [k, v] of Object.entries(p).slice(0, 8)) o[k] = clip((v.type || 'any') + (v.description ? ': ' + v.description : ''), 90); return { args: o, required: (s && s.required) || [] }; };
 // ---- your own plug-ins: a web address with {q} ----
@@ -840,7 +845,8 @@ async function routedTools(text, qtext, ui) {
     return cands.filter(c => c.id.startsWith('p:') && new RegExp('\\b' + c.label.split(/\s+/)[0].replace(/[^\w]/g, '') + '\\b', 'i').test(text)).slice(0, 2).map(c => [c.id, () => c.run({ q: cleanQuery(qtext) }), `🧩 Using ${c.label}`]);
   }
   const offer = scored.sort((x, y) => y[1] - x[1]).slice(0, 8).map(([c]) => c);
-  const sys = 'You decide which of the user\'s tools (if any) would really help answer their latest message. Only pick a tool when it clearly fits; most messages need none. Fill in the args from the message. ' + `Today is ${new Date().toISOString().slice(0, 10)} (${new Date().toLocaleDateString('en-US', { weekday: 'long' })}); turn words like "next weekend" or "in December" into real future dates in the format each tool asks for.${profile.city ? ` The user lives in ${profile.city} (use it when they don't say where they leave from).` : ''}` + '\nTools (id | what it does | args):\n' + offer.map((c, i) => `${i + 1}. ${c.id} | ${c.line}`).join('\n') + '\nReply with JSON only: {"calls":[{"id":"...","args":{}}]} with at most 2 calls, or {"calls":[]}';
+  const strong = [...new Set(offer.filter(c => c.when && c.when.test(text)).map(c => c.label.split(' (')[0]))].slice(0, 2);
+  const sys = 'You decide which of the user\'s tools (if any) would really help answer their latest message. Only pick a tool when it clearly fits; most messages need none. Fill in the args from the message. ' + `Today is ${new Date().toLocaleDateString('en-CA')} (${new Date().toLocaleDateString('en-US', { weekday: 'long' })}); turn words like "next weekend" or "in December" into real future dates in the format each tool asks for.${profile.city ? ` The user lives in ${profile.city} (use it when they don't say where they leave from).` : ''}` + '\nTools (id | what it does | args):\n' + offer.map((c, i) => `${i + 1}. ${c.id} | ${c.line}`).join('\n') + (strong.length ? `\nThis message clearly asks for: ${strong.join(', ')}. Call it, filling missing details with sensible defaults (1 adult, the dates they gave, their home city) instead of skipping it.` : '') + '\nReply with JSON only: {"calls":[{"id":"...","args":{}}]} with at most 2 calls, or {"calls":[]}';
   const prev = prevUserText();
   const o = { maxTokens: 300, temperature: 0, bg: true, onText: () => { } };
   let out = ''; const cands0 = cands;
@@ -1775,7 +1781,7 @@ async function answerInCloud(text, live, att, ui, turn, media = []) {
   ui.work.hidden = false; ui.wt.textContent = '☁️ Asking the cloud brain…';
   const codeMode = $('#codeChip').getAttribute('aria-pressed') === 'true';
   const files = att ? attText(att) : '';
-  const content = (live ? 'LIVE INFO (fetched just now):\n' + clip(live, 14000) + '\n\n(Use the LIVE INFO above when it helps; it is current, so copy numbers exactly. For live facts (scores, prices, times, weather, news), if it does not have the exact detail, say so. For everything else, if the LIVE INFO is off-topic or empty, just answer from your own knowledge and do not mention the LIVE INFO at all.)\n---\n' : '') + (files ? `Attached file(s):\n-----\n${clip(files, 30000)}\n-----\n\n` : '') + memoryHint(text) + text;
+  const content = (live ? 'LIVE INFO (fetched just now):\n' + clip(live, 11000) + '\n\n(Use the LIVE INFO above when it helps; it is current, so copy numbers exactly. For live facts (scores, prices, times, weather, news), if it does not have the exact detail, say so. For everything else, if the LIVE INFO is off-topic or empty, just answer from your own knowledge and do not mention the LIVE INFO at all.)\n---\n' : '') + (files ? `Attached file(s):\n-----\n${clip(files, 30000)}\n-----\n\n` : '') + memoryHint(text) + text;
   let user = content;
   if (media.length) {
     const parts = [];
@@ -2014,7 +2020,8 @@ async function send(opts = {}) {
         const STEP = { weather: '🌤 Checking the weather', news: `📰 Reading the latest news about "${q40}"`, web: `🔎 Searching the web for "${q40}"`, wiki: `📚 Looking up "${q40}"`, sports: '🏟 Checking live scores on ESPN', stocks: '📈 Checking live stock prices', crypto: '🪙 Checking crypto prices', currency: '💱 Checking exchange rates', time: '🕒 Checking the time', read: '📖 Reading the page you sent', research: `🔬 Researching "${q40}": 3 searches, then reading the top pages` };
         tools.forEach(t => step(ui, t[2] || STEP[t[0]] || `🔎 Looking up ${t[0]}`));
         const res = await Promise.allSettled(tools.map(t => t[1]()));
-        const ok = res.filter(r => r.status === 'fulfilled').map(r => r.value);
+        const pri = id => /^(c:|p:|plug:)/.test(id) ? 0 : 1; // your plug-ins and connectors first: they are the most exact, so they never get cut off
+        const ok = res.map((r, i) => [r, tools[i][0]]).filter(([r]) => r.status === 'fulfilled').sort((a, b) => pri(a[1]) - pri(b[1])).map(([r]) => r.value);
         ok.forEach(r => turn.sources.push(...r.sources));
         live = ok.map(r => r.text).join('\n\n');
         if (qtext !== text) live = `(The user's follow-up "${clip(text, 160)}" was searched as: "${qtext}". Answer about that topic.)\n\n` + live;
