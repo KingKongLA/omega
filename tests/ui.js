@@ -9,6 +9,9 @@ const sseOne=t=>'data: '+JSON.stringify({model:'m',choices:[{delta:{content:t},f
 await pg.setRequestInterception(true);
 pg.on('request',r=>{const u=r.url();const H={'access-control-allow-origin':'*','access-control-allow-headers':'*'};
  if(/pollinations/.test(u)&&r.method()==='OPTIONS')return r.respond({status:204,headers:H});
+ // weather is mocked too, so a busy weather service can't make this test fail
+ if(/geocoding-api\.open-meteo\.com/.test(u)){const n=decodeURIComponent((u.match(/name=([^&]+)/)||[])[1]||'');const T=/tokyo/i.test(n)?{name:'Tokyo',latitude:35.69,longitude:139.69,admin1:'Tokyo',country_code:'JP',country:'Japan',population:9e6,timezone:'Asia/Tokyo'}:{name:/compton/i.test(n)?'Compton':n||'Los Angeles',latitude:33.9,longitude:-118.22,admin1:'California',country_code:'US',country:'United States',population:95000,timezone:'America/Los_Angeles'};return r.respond({status:200,contentType:'application/json',headers:H,body:JSON.stringify({results:[T]})})}
+ if(/api\.open-meteo\.com/.test(u))return r.respond({status:200,contentType:'application/json',headers:H,body:JSON.stringify({current:{temperature_2m:66,apparent_temperature:66,weather_code:3,wind_speed_10m:3,relative_humidity_2m:60},daily:{time:['2026-11-30'],weather_code:[3],temperature_2m_max:[70],temperature_2m_min:[58],precipitation_probability_max:[10]},current_units:{}})});
  if(/pollinations/.test(u)&&r.method()==='POST'){const body=JSON.parse(r.postData()||'{}');const sys=(body.messages[0]||{}).content||'';const last=String((body.messages[body.messages.length-1]||{}).content||'');
    if(/long-term memory/.test(sys))return r.respond({status:200,contentType:'text/event-stream',headers:H,body:sseOne('{"add":[]}')});
    if(/dragon/i.test(last))return void setTimeout(()=>r.respond({status:200,contentType:'text/event-stream',headers:H,body:sseOne('Once upon a time a dragon loved tacos.')}).catch(()=>{}),30000);

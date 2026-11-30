@@ -19,7 +19,8 @@ const ask=async q=>{const k=prompts.length,t0=Date.now();await pg.evaluate(q=>{c
 console.log('WEB',JSON.stringify(await ask('what is the latest news about the lakers')));console.log('WEB2',JSON.stringify(await ask('who won the 2026 world cup')));
 await pg.evaluate(()=>document.querySelector('#openPlug').click());await new Promise(r=>setTimeout(r,300));
 const names=await pg.evaluate(()=>[...document.querySelectorAll('#connCatalog .ptx b')].map(x=>x.textContent+(x.closest('.plugrow').querySelector('button').textContent)));console.log('catalog',names.join(' | '));
-await pg.evaluate(()=>[...document.querySelectorAll('#connCatalog .plugrow')].find(r=>/Hugging Face/.test(r.textContent)).querySelector('button').click());
+const hfRow=await pg.evaluate(()=>{const r=[...document.querySelectorAll('#connCatalog .plugrow')].find(r=>/Hugging Face/.test(r.textContent));if(r){r.querySelector('button').click();return 'added'}return /Hugging Face/.test(document.querySelector('#plugMine').textContent)?'already on':'missing'});console.log('HF row',hfRow);if(hfRow==='missing')throw new Error('Hugging Face is not in the Plug-ins screen');
+if(hfRow==='added')
 for(let i=0;i<40;i++){const m=await pg.evaluate(()=>document.querySelector('#connMsg').textContent);if(/✅|Couldn/.test(m)){console.log('HF',m);break}await new Promise(r=>setTimeout(r,500))}
 await pg.evaluate(()=>[...document.querySelectorAll('#connCatalog .plugrow')].find(r=>/Tavily/.test(r.textContent)).querySelector('button').click());
 console.log('TAVILY',await pg.evaluate(()=>document.querySelector('#connMsg').textContent+' | url='+document.querySelector('#connUrl').value));

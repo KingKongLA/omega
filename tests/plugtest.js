@@ -24,7 +24,7 @@ console.log('TIP',JSON.stringify(await ask('20% tip on 45')));
 // open sheet, add plugins through the UI
 await pg.evaluate(()=>{document.querySelector('#openPlug').click()});await new Promise(r=>setTimeout(r,300));
 for(const id of ['dictionary','recipes','music','quakes','words','air','books']) await pg.evaluate(id=>document.querySelector(`[data-plug="${id}"]`).click(),id);
-await pg.evaluate(()=>document.querySelector('[data-addconn="0"]').click());
+await pg.evaluate(()=>document.querySelector('#connCatalog [data-addconn]').click()); // the first connector you don't have yet
 for(let i=0;i<40;i++){const m=await pg.evaluate(()=>document.querySelector('#connMsg').textContent);if(/✅|Couldn/.test(m)){console.log('CONNECT',m);break}await new Promise(r=>setTimeout(r,500))}
 await pg.evaluate(()=>{const s=document.querySelector('#plugSheet');s.scrollTop=0});await pg.screenshot({path:'/tmp/plug1.png'});
 await pg.evaluate(()=>{document.querySelector('#plugSheet').scrollTop=99999});await pg.screenshot({path:'/tmp/plug2.png'});

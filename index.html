@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=57">
+<link rel="stylesheet" href="style.css?v=58">
 </head>
 <body>
 <div class="app" id="app">
@@ -24,7 +24,7 @@
     <div class="label">Recent</div>
     <div class="chats" id="chats"></div>
     <div class="foot">
-      <button class="navbtn" id="openPlug"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6v4a2 2 0 1 0 4 0h2v6h-2a2 2 0 1 0 0 4h2v4H3V3h6z"/></svg>Plug-ins & connectors <span class="hint" id="plugCount" style="margin-left:auto"></span></button>
+      <button class="navbtn" id="openPlug"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6v4a2 2 0 1 0 4 0h2v6h-2a2 2 0 1 0 0 4h2v4H3V3h6z"/></svg>Plug-ins <span class="hint" id="plugCount" style="margin-left:auto"></span></button>
       <button class="navbtn" id="openMem"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Memory and learning</button>
       <button class="navbtn" id="openSet"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Brain and settings</button>
     </div>
@@ -118,34 +118,37 @@
   <p class="hint">Exports your liked answers and corrections as a training file for the Kaggle notebook, so you can train a smarter OMEGA later.</p>
 </div>
 
-<div class="sheet" id="plugSheet" hidden role="dialog" aria-label="Plug-ins and connectors">
-  <div class="hd"><h2>Plug-ins & connectors</h2><button class="iconbtn" data-close aria-label="Close">Done</button></div>
-  <p class="hint">Plug-ins give OMEGA new skills. Add one and just ask normally: OMEGA uses it when your message fits, and the thinking box shows "🧩 Using …". Math, unit conversions, tips and discounts are built in and instant.</p>
-  <h3>Add plug-ins (free, no key)</h3>
-  <div id="plugCatalog" class="pluglist"></div>
-  <h3>Connectors (MCP)</h3>
-  <p class="hint">The same kind of connectors Claude uses. Some are ready to add; or paste any MCP server address (if it needs a key, paste its token too). Connectors work when the cloud brain is on, because it decides which tool to use.</p>
-  <div id="connCatalog" class="pluglist"></div>
-  <div id="connList" class="pluglist"></div>
-  <input type="text" id="connName" placeholder="Name (optional)"><input type="url" id="connUrl" placeholder="https://… /mcp address" autocomplete="off" spellcheck="false"><input type="password" id="connToken" placeholder="Token (only if it needs one)" autocomplete="off">
-  <div class="row"><button class="btn pri" id="addConn">Connect</button></div>
-  <p class="hint" id="connMsg"></p>
-  <h3>Your own plug-in</h3>
-  <p class="hint">Any web address that answers with text or JSON. Put {q} where the search words go, e.g. https://api.example.com/search?q={q}. Say when to use it so OMEGA knows.</p>
-  <input type="text" id="cName" placeholder="Name, e.g. Movie finder"><input type="text" id="cDesc" placeholder="When to use it, e.g. questions about movies and actors"><input type="url" id="cUrl" placeholder="https://…{q}" autocomplete="off" spellcheck="false">
-  <div class="row"><button class="btn" id="addCustom">Add plug-in</button></div>
-  <p class="hint" id="customMsg"></p>
-  <div id="plugCustom" class="pluglist"></div>
-  <h3>Agent (works in steps)</h3>
-  <p class="hint">For bigger jobs OMEGA plans, uses its tools one step at a time and shows each step. It always asks before it reads a website or uses a connector (Allow once / Always allow / Deny), and asks "Are you sure?" before anything that deletes, sends, buys or posts. Start a message with "agent:" or ask for a multi-step job, like "go to nytimes.com and tell me the top story".</p>
-  <label class="plugrow"><span class="ptx"><b>Let OMEGA work in steps</b><span>Needs the cloud brain</span></span><input type="checkbox" id="agentOn"></label>
-  <div id="agentAllow" class="pluglist"></div>
-  <p class="hint">What OMEGA did (newest first):</p>
-  <ul id="agentLog" class="agentlog"></ul>
-  <div class="row"><button class="btn" id="agentClear">Clear the log</button></div>
-  <h3>Built-in skills</h3>
-  <p class="hint">Turn off any you don't want OMEGA to use.</p>
-  <div id="plugBuiltin" class="pluglist"></div>
+<div class="sheet" id="plugSheet" hidden role="dialog" aria-label="Plug-ins">
+  <div class="hd"><h2>Plug-ins</h2><button class="iconbtn" data-close aria-label="Close">Done</button></div>
+  <p class="hint lead">Turn on what you want. Then just ask normally, and OMEGA uses it when your question fits. All free.</p>
+  <input type="search" id="plugSearch" class="plugsearch" placeholder="Search plug-ins" autocomplete="off" spellcheck="false" aria-label="Search plug-ins">
+  <h3 id="mineHd">On</h3>
+  <div id="plugMine" class="pluglist"></div>
+  <h3 id="moreHd">Add more</h3>
+  <div id="plugMore" class="pluglist"><div id="plugCatalog" class="sub"></div><div id="connCatalog" class="sub"></div></div>
+  <p class="hint" id="noMatch" hidden>Nothing matches. Try another word.</p>
+  <details class="adv">
+    <summary>Advanced</summary>
+    <h3>Add a custom connector</h3>
+    <p class="hint">Paste any MCP server address (the same kind Claude uses). If it needs a key, paste its token too.</p>
+    <input type="text" id="connName" placeholder="Name (optional)"><input type="url" id="connUrl" placeholder="https://… /mcp address" autocomplete="off" spellcheck="false"><input type="password" id="connToken" placeholder="Token (only if it needs one)" autocomplete="off">
+    <div class="row"><button class="btn pri" id="addConn">Connect</button></div>
+    <h3>Your own plug-in</h3>
+    <p class="hint">Any web address that answers with text or JSON. Put {q} where the search words go, e.g. https://api.example.com/search?q={q}.</p>
+    <input type="text" id="cName" placeholder="Name, e.g. Movie finder"><input type="text" id="cDesc" placeholder="When to use it, e.g. questions about movies and actors"><input type="url" id="cUrl" placeholder="https://…{q}" autocomplete="off" spellcheck="false">
+    <div class="row"><button class="btn" id="addCustom">Add plug-in</button></div>
+    <p class="hint" id="customMsg"></p>
+    <h3>Agent (works in steps)</h3>
+    <p class="hint">Start a message with "agent:" and OMEGA plans and works step by step. It always asks before it opens a website or uses a connector, and asks "Are you sure?" before anything that deletes, sends, buys or posts.</p>
+    <div class="pluglist"><label class="plugrow"><span class="ptx"><b>Let OMEGA work in steps</b><span>Needs the cloud brain</span></span><input type="checkbox" id="agentOn"></label></div>
+    <div id="agentAllow" class="pluglist"></div>
+    <p class="hint">What OMEGA did (newest first):</p>
+    <ul id="agentLog" class="agentlog"></ul>
+    <div class="row"><button class="btn" id="agentClear">Clear the log</button></div>
+    <h3>Built-in skills</h3>
+    <div id="plugBuiltin" class="pluglist"></div>
+  </details>
+  <p class="toast" id="connMsg" aria-live="polite"></p>
 </div>
 <div class="sheet" id="fbSheet" hidden role="dialog" aria-label="Teach OMEGA">
   <div class="hd"><h2>Teach OMEGA</h2><button class="iconbtn" data-close aria-label="Close">Done</button></div>
@@ -154,7 +157,7 @@
   <div class="row"><button class="btn pri" id="fbSave">Save lesson</button></div>
 </div>
 
-<script src="video.js?v=57" defer></script>
-<script type="module" src="app.js?v=57"></script>
+<script src="video.js?v=58" defer></script>
+<script type="module" src="app.js?v=58"></script>
 </body>
 </html>

@@ -57,9 +57,9 @@ const card=()=>pg.evaluate(()=>{const L=[...document.querySelectorAll('.bot')].p
 let fails=0;const check=(n,ok,x)=>{console.log((ok?'ok   ':'FAIL ')+n+(x?' '+String(x).slice(0,220):''));if(!ok)fails++};
 // plug-in sheet
 await pg.evaluate(()=>document.querySelector('#openPlug').click());await new Promise(r=>setTimeout(r,300));
-const rows=await pg.evaluate(()=>[...document.querySelectorAll('#plugCatalog .plugrow')].map(r=>r.querySelector('b').textContent+'='+r.querySelector('button').textContent));
+const rows=await pg.evaluate(()=>[...document.querySelectorAll('#plugMine .plugrow')].filter(r=>r.querySelector('input[data-plug]')).map(r=>r.querySelector('b').textContent+'='+(r.querySelector('input[data-plug]').checked?'Added ✓':'off')));
 check('new plug-ins show in the sheet, already added',['Drinks','Trivia','Rocket launches','Formula 1','Car recalls','Sunrise and sunset'].every(n=>rows.includes(n+'=Added ✓')),rows.join(', '));
-check('plug-ins you never added stay off',rows.includes('Books=Add'),rows.join(', '));
+check('plug-ins you never added stay off (they wait under "Add more")',!rows.some(r=>/^Books=/.test(r))&&await pg.evaluate(()=>!!document.querySelector('#plugCatalog button[data-plug="books"]')),rows.join(', '));
 const cat=await pg.evaluate(()=>[...document.querySelectorAll('#connCatalog .ptx b')].map(x=>x.textContent));
 check('catalog shows Sports Live',cat.includes('Sports Live'),cat.join(', '));
 await pg.evaluate(()=>[...document.querySelectorAll('#connCatalog .plugrow')].find(r=>r.querySelector('b').textContent==='Sports Live').querySelector('button').click());

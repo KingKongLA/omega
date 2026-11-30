@@ -42,7 +42,7 @@ const card=()=>pg.evaluate(()=>{const L=[...document.querySelectorAll('.bot')].p
 let fails=0;const check=(n,ok,x)=>{console.log((ok?'ok   ':'FAIL ')+n+(x?' '+String(x).slice(0,240):''));if(!ok)fails++};
 // plug-in sheet: both new plug-ins show and are already on
 await pg.evaluate(()=>document.querySelector('#openPlug').click());await new Promise(r=>setTimeout(r,300));
-const rows=await pg.evaluate(()=>[...document.querySelectorAll('#plugCatalog .plugrow')].map(r=>r.querySelector('b').textContent+'='+r.querySelector('button').textContent));
+const rows=await pg.evaluate(()=>[...document.querySelectorAll('#plugMine .plugrow')].filter(r=>r.querySelector('input[data-plug]')).map(r=>r.querySelector('b').textContent+'='+(r.querySelector('input[data-plug]').checked?'Added ✓':'off')));
 check('Wolfram|Alpha shows in Plug-ins and is on',rows.includes('Wolfram|Alpha=Added ✓'),rows.filter(x=>/Wolf/.test(x)));
 check('Predictions shows in Plug-ins and is on',rows.includes('Predictions=Added ✓'),rows.filter(x=>/Pred/.test(x)));
 await pg.evaluate(()=>document.querySelector('#plugSheet [data-close]').click());

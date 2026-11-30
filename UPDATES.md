@@ -5,6 +5,14 @@
 - Everything stays free ($0), works on his iPhone (Safari), and no keys ever go in this repo.
 - **Look and feel like ChatGPT / Apple, not "AI-made".** Apple system font, neutral greys, iOS blue, iOS bottom sheets, no emoji in status lines. Clean and plain: no emoji on buttons (simple line icons), no big logo tiles or heavy cards, quiet colors, one accent used sparingly. Every new screen must match this.
 
+## Nov 30, 2026, 3:17 PM (LA) – 3.19.0
+- Plug-ins screen made simple, like Claude's connectors (Kevin said adding a plug-in was confusing).
+- ☰ → Plug-ins now shows just: a search box, **On** (everything you have, each with an on/off switch) and **Add more** (everything else, each with one blue Add button). Plug-ins and connectors are in one list.
+- Connectors that need a key (Tavily, Zapier) open a small "Paste your key" box right in their row. No more scrolling to a form at the bottom.
+- A small message pops up at the bottom when something is added or removed ("TV shows is on. Just ask normally.").
+- The technical stuff (custom connector address, your own plug-in, agent settings and log, built-in skills) moved under **Advanced** at the bottom.
+- Tests: look.js checks the new screen; ui.js now uses pretend weather so a busy weather site can't fail it. All 21 tests pass, 0 failures.
+
 ## Nov 30, 2026, 1:12 PM (LA) – 3.18.0
 - New look, much closer to the ChatGPT iPhone app and Apple's own apps (Kevin said it still looked AI-made).
 - Apple's font everywhere (no more fancy serif greeting, no Ω logo). Plain grey and white (black in dark mode), with Apple blue for links and buttons.

@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.18.0';
+const VERSION = '3.19.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -1030,14 +1030,28 @@ async function routedTools(text, qtext, ui) {
 }
 // ---- the Plug-ins screen ----
 function renderPlugins() {
-  const P = plugSettings();
+  const P = plugSettings(), row = (ic, name, desc, ctl, extra = '') => `<div class="plugrow" data-find="${esc((name + ' ' + desc).toLowerCase())}"><span class="pic">${ic}</span><span class="ptx"><b>${esc(name)}</b><span>${esc(desc)}</span></span>${ctl}${extra}</div>`;
   $('#plugBuiltin').innerHTML = BUILTINS.map(([k, ic, n, d]) => `<label class="plugrow"><span class="pic">${ic}</span><span class="ptx"><b>${esc(n)}</b><span>${esc(d)}</span></span><input type="checkbox" data-tool="${k}" ${settings.toolsOff[k] ? '' : 'checked'}></label>`).join('');
-  $('#plugCatalog').innerHTML = PLUGINS.map(p => { const on = P.on.includes(p.id); return `<div class="plugrow"><span class="pic">${p.icon}</span><span class="ptx"><b>${esc(p.name)}</b><span>${esc(p.desc)}</span></span><button type="button" class="${on ? '' : 'primary'}" data-plug="${p.id}">${on ? 'Added ✓' : 'Add'}</button></div>`; }).join('');
-  $('#plugCustom').innerHTML = P.custom.map((p, i) => `<div class="plugrow"><span class="pic">🧩</span><span class="ptx"><b>${esc(p.name)}</b><span>${esc(clip(p.desc || p.url, 90))}</span></span><button type="button" data-delcustom="${i}">Remove</button></div>`).join('') || '<p class="hint">None yet.</p>';
-  $('#connList').innerHTML = P.conn.map((c, i) => `<div class="plugrow"><span class="pic">🔌</span><span class="ptx"><b>${esc(c.name)}</b><span>${c.tools && c.tools.length ? `${c.tools.length} tools: ${esc(clip(c.tools.map(t => t.name).join(', '), 90))}` : 'Not connected yet'}${c.err ? ' · ⚠️ ' + esc(clip(c.err, 60)) : ''}</span></span><span class="keybtns"><button type="button" data-reconn="${i}">Refresh</button><button type="button" data-delconn="${i}">Remove</button></span></div>`).join('') || '<p class="hint">None yet.</p>';
-  $('#connCatalog').innerHTML = CONNECTOR_CATALOG.map((c, i) => { const has = P.conn.some(x => x.name === c.name); return `<div class="plugrow"><span class="pic">${c.icon}</span><span class="ptx"><b>${esc(c.name)}</b><span>${esc(c.desc)}${c.needsKey ? ' · 🔑 needs your key' : ''}</span></span><button type="button" class="${has ? '' : 'primary'}" data-addconn="${i}" ${has ? 'disabled' : ''}>${has ? 'Added ✓' : 'Add'}</button></div>`; }).join('');
+  // On: everything you have, each with a switch (plug-ins) or Remove (connectors and your own)
+  const mine = PLUGINS.filter(p => P.on.includes(p.id)).map(p => row(p.icon, p.name, p.desc, `<input type="checkbox" data-plug="${p.id}" checked aria-label="${esc(p.name)} on">`).replace('<div class="plugrow"', '<label class="plugrow"').replace(/<\/div>$/, '</label>'))
+    .concat(P.conn.map((c, i) => row(connOf(c).icon || '🔌', c.name, c.err ? 'Not working: ' + clip(c.err, 60) : connOf(c).desc || `${(c.tools || []).length} tools`, `<button type="button" class="ghost" data-delconn="${i}">Remove</button>`)))
+    .concat(P.custom.map((p, i) => row('🧩', p.name, clip(p.desc || p.url, 90), `<button type="button" class="ghost" data-delcustom="${i}">Remove</button>`)));
+  $('#plugMine').innerHTML = mine.join(''); $('#mineHd').hidden = !mine.length;
+  // Add more: plug-ins that are off + connectors you don't have yet, in one list
+  $('#plugCatalog').innerHTML = PLUGINS.filter(p => !P.on.includes(p.id)).map(p => row(p.icon, p.name, p.desc, `<button type="button" class="primary" data-plug="${p.id}">Add</button>`)).join('');
+  $('#connCatalog').innerHTML = CONNECTOR_CATALOG.map((c, i) => P.conn.some(x => x.name === c.name) ? '' : row(c.icon, c.name, c.desc + (c.needsKey ? ' · needs your free key' : ''), `<button type="button" class="primary" data-addconn="${i}">Add</button>`,
+    c.needsKey ? `<div class="keybox" hidden><p>${esc(c.needsKey)}</p><div class="keyin"><input type="${c.manual ? 'url' : 'password'}" placeholder="${c.manual ? 'Paste the address' : 'Paste your key'}" autocomplete="off" spellcheck="false"><button type="button" class="primary" data-keygo="${i}">Connect</button></div></div>` : '')).join('');
+  $('#moreHd').hidden = !$('#plugCatalog').children.length && !$('#connCatalog').children.length;
+  const sb = $('#plugSearch'); if (sb && sb.value) filterPlugins();
   renderAgent();
-  $('#plugCount').textContent = P.on.length + P.custom.length + P.conn.length ? `${P.on.length + P.custom.length + P.conn.length} added` : '';
+  $('#plugCount').textContent = P.on.length + P.custom.length + P.conn.length ? `${P.on.length + P.custom.length + P.conn.length} on` : '';
+}
+function filterPlugins() {
+  const q = ($('#plugSearch').value || '').trim().toLowerCase(); let n = 0;
+  document.querySelectorAll('#plugMine .plugrow, #plugMore .plugrow').forEach(r => { const show = !q || q.split(/\s+/).every(w => (r.dataset.find || '').includes(w)); r.hidden = !show; if (show) n++; });
+  $('#noMatch').hidden = !q || n > 0;
+  $('#mineHd').hidden = !$('#plugMine').querySelector('.plugrow:not([hidden])');
+  $('#moreHd').hidden = !$('#plugMore').querySelector('.plugrow:not([hidden])');
 }
 async function addConnector(c, msgEl) {
   const P = plugSettings();
@@ -1062,10 +1076,12 @@ function wirePlugins() {
   $('#agentOn').onchange = e => { settings.agent = e.target.checked; plugSave(); };
   $('#agentAllow').onclick = e => { const b = e.target.closest('[data-unallow]'); if (!b) return; delete settings.allow[b.dataset.unallow]; plugSave(); renderAgent(); };
   $('#agentClear').onclick = () => { store.set('agentLog', []); renderAgent(); };
-  $('#openPlug').onclick = () => { openSheet('#plugSheet'); renderPlugins(); };
+  $('#openPlug').onclick = () => { $('#connMsg').textContent = ''; $('#plugSearch').value = ''; openSheet('#plugSheet'); renderPlugins(); };
   $('#plugBuiltin').onchange = e => { const k = e.target.dataset.tool; if (!k) return; settings.toolsOff[k] = !e.target.checked; plugSave(); };
-  $('#plugCatalog').onclick = e => { const b = e.target.closest('[data-plug]'); if (!b) return; const P = plugSettings(), id = b.dataset.plug; P.on = P.on.includes(id) ? P.on.filter(x => x !== id) : [...P.on, id]; plugSave(); renderPlugins(); };
-  $('#plugCustom').onclick = e => { const b = e.target.closest('[data-delcustom]'); if (!b) return; plugSettings().custom.splice(+b.dataset.delcustom, 1); plugSave(); renderPlugins(); };
+  const togglePlug = id => { const P = plugSettings(); P.on = P.on.includes(id) ? P.on.filter(x => x !== id) : [...P.on, id]; plugSave(); };
+  $('#plugCatalog').onclick = e => { const b = e.target.closest('[data-plug]'); if (!b) return; togglePlug(b.dataset.plug); const p = PLUGINS.find(x => x.id === b.dataset.plug); $('#connMsg').textContent = `✅ ${p.name} is on. Just ask normally.`; renderPlugins(); };
+  $('#plugMine').addEventListener('change', e => { const id = e.target.dataset.plug; if (!id) return; togglePlug(id); setTimeout(renderPlugins, 250); }); // the switch slides off, then the row moves to "Add more"
+  $('#plugSearch').oninput = filterPlugins;
   $('#addCustom').onclick = () => {
     const name = $('#cName').value.trim(), url = $('#cUrl').value.trim(), desc = $('#cDesc').value.trim();
     if (!name || !/^https:\/\//i.test(url)) { $('#customMsg').textContent = 'Give it a name and a web address starting with https://'; return; }
@@ -1073,15 +1089,17 @@ function wirePlugins() {
     plugSave(); $('#cName').value = $('#cUrl').value = $('#cDesc').value = ''; $('#customMsg').textContent = `✅ Added ${name}. OMEGA will use it when your message fits "${clip(desc || name, 60)}".`; renderPlugins();
   };
   $('#connCatalog').onclick = e => {
+    const g = e.target.closest('[data-keygo]');
+    if (g) { const c = CONNECTOR_CATALOG[+g.dataset.keygo], v = g.previousElementSibling.value.trim(); if (!v) { $('#connMsg').textContent = c.manual ? 'Paste the address first.' : '🔑 Paste your key first.'; return; } if (c.manual && !/^https:\/\//i.test(v)) { $('#connMsg').textContent = 'The address starts with https://'; return; } addConnector(c.manual ? { name: c.name, url: v } : { ...c, token: v }, $('#connMsg')); return; }
     const b = e.target.closest('[data-addconn]'); if (!b) return; const c = CONNECTOR_CATALOG[+b.dataset.addconn];
-    if (c.needsKey) { $('#connName').value = c.name; $('#connUrl').value = c.url; $('#connMsg').textContent = '🔑 ' + c.needsKey + (c.manual ? '' : ', then tap Connect.'); (c.manual ? $('#connUrl') : $('#connToken')).focus(); return; }
+    if (c.needsKey) { const kb = b.closest('.plugrow').querySelector('.keybox'); kb.hidden = !kb.hidden; if (!kb.hidden) kb.querySelector('input').focus(); $('#connName').value = c.name; $('#connUrl').value = c.url; $('#connMsg').textContent = ''; return; }
     addConnector(c, $('#connMsg'));
   };
   $('#addConn').onclick = () => { const url = $('#connUrl').value.trim(); if (!/^https:\/\//i.test(url)) { $('#connMsg').textContent = 'Paste the connector address (it starts with https://)'; return; } addConnector({ name: $('#connName').value.trim(), url, token: $('#connToken').value.trim() }, $('#connMsg')).then(() => { $('#connUrl').value = $('#connName').value = $('#connToken').value = ''; }); };
-  $('#connList').onclick = async e => {
-    const P = plugSettings(), d = e.target.closest('[data-delconn]'), r = e.target.closest('[data-reconn]');
-    if (d) { P.conn.splice(+d.dataset.delconn, 1); plugSave(); renderPlugins(); return; }
-    if (r) { const c = P.conn[+r.dataset.reconn]; $('#connMsg').textContent = `Refreshing ${c.name}…`; try { await mcpConnect(c); c.err = ''; $('#connMsg').textContent = `✅ ${c.name}: ${c.tools.length} tools`; } catch (err) { c.err = err.message; $('#connMsg').textContent = `${c.name}: ${err.message}`; } plugSave(); renderPlugins(); }
+  $('#plugMine').onclick = async e => {
+    const P = plugSettings(), d = e.target.closest('[data-delconn]'), dc = e.target.closest('[data-delcustom]');
+    if (d) { const c = P.conn[+d.dataset.delconn]; P.conn.splice(+d.dataset.delconn, 1); plugSave(); $('#connMsg').textContent = `Removed ${c.name}.`; renderPlugins(); return; }
+    if (dc) { P.custom.splice(+dc.dataset.delcustom, 1); plugSave(); renderPlugins(); }
   };
 }
 function decideTools(text) {

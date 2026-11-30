@@ -37,7 +37,7 @@ const cat=await pg.evaluate(()=>[...document.querySelectorAll('#connCatalog .ptx
 check('catalog shows Trivago and Kiwi.com',cat.includes('Trivago')&&cat.includes('Kiwi.com'),cat.join(', '));
 for(const n of ['Trivago','Kiwi.com']){await pg.evaluate(n=>[...document.querySelectorAll('#connCatalog .plugrow')].find(r=>r.querySelector('b').textContent===n).querySelector('button').click(),n);
  let m='';for(let i=0;i<40;i++){m=await pg.evaluate(()=>document.querySelector('#connMsg').textContent);if(/✅|Couldn/.test(m))break;await new Promise(r=>setTimeout(r,250))}check('connect '+n,/✅/.test(m),m)}
-const list=await pg.evaluate(()=>document.querySelector('#connList').textContent);check('connected list shows both',/Trivago/.test(list)&&/Kiwi/.test(list));
+const list=await pg.evaluate(()=>document.querySelector('#plugMine').textContent);check('connected list shows both',/Trivago/.test(list)&&/Kiwi/.test(list));
 check('Kiwi gets no MCP-Protocol-Version header',!kiwiProtoHeader&&!/mcp-protocol-version/i.test(kiwiPreflight),kiwiPreflight);
 await pg.evaluate(()=>document.querySelector('#plugSheet [data-close]').click());
 let pr=await ask('find me a hotel in paris dec 18 to 20');

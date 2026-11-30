@@ -43,7 +43,7 @@ const ans=()=>pg.evaluate(()=>[...document.querySelectorAll('.bot .ans')].pop().
 // 1. the Agent section is in Plug-ins and on by default
 await pg.evaluate(()=>document.querySelector('#openPlug').click());await new Promise(r=>setTimeout(r,300));
 check('Agent switch shows in Plug-ins and is on',await pg.evaluate(()=>document.querySelector('#agentOn').checked===true));
-check('Driving time plug-in shows and is on',(await pg.evaluate(()=>[...document.querySelectorAll('#plugCatalog .plugrow')].map(r=>r.querySelector('b').textContent+'='+r.querySelector('button').textContent))).includes('Driving time=Added ✓'));
+check('Driving time plug-in shows and is on',(await pg.evaluate(()=>[...document.querySelectorAll('#plugMine .plugrow')].filter(r=>r.querySelector('input[data-plug]')).map(r=>r.querySelector('b').textContent+'='+(r.querySelector('input[data-plug]').checked?'Added ✓':'off')))).includes('Driving time=Added ✓'));
 await pg.evaluate(()=>document.querySelector('#plugSheet [data-close]').click());
 // 2. normal chat never calls the planner
 await type('hey whats up');await waitIdle();check('small talk does not start the agent',planCalls.length===0,planCalls.length);

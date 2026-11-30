@@ -1,4 +1,4 @@
-// 3.18.0: Apple / ChatGPT look. Checks the home screen, an answer and a settings sheet on an iPhone-size screen. Mocked cloud.
+// 3.18.0: Apple / ChatGPT look. 3.19.0: simple Plug-ins screen. Checks the home screen, an answer and a settings sheet on an iPhone-size screen. Mocked cloud.
 // Run: node look.js http://localhost:8766/index.html
 const p=require('puppeteer-core');
 (async()=>{const b=await p.launch({executablePath:process.env.CHROME||'/usr/bin/google-chrome',headless:'new',userDataDir:require('os').tmpdir()+'/prof-look'+Date.now(),args:['--no-sandbox','--disable-gpu']});
@@ -36,6 +36,23 @@ const sh=await pg.evaluate(()=>{const s=document.querySelector('#plugSheet'),r=s
 check('settings open as an iPhone bottom sheet',sh.bottom===852&&sh.left===0&&sh.w===393,JSON.stringify(sh));
 check('sheet has a "Done" button',sh.close==='Done',sh.close);
 check('on/off settings are iPhone switches',sh.sw==='none',sh.sw);
+// 3.19: the simple Plug-ins screen (like Claude's connectors)
+const W=ms=>new Promise(r=>setTimeout(r,ms));
+let st=await pg.evaluate(()=>({mine:[...document.querySelectorAll('#plugMine input[data-plug]')].length,more:document.querySelectorAll('#plugMore .plugrow').length,search:!!document.querySelector('#plugSearch'),advClosed:!document.querySelector('details.adv').open}));
+check('Plug-ins screen: "On" list with switches, "Add more" list, a search box, extras hidden under Advanced',st.mine>5&&st.more>3&&st.search&&st.advClosed,JSON.stringify(st));
+await pg.evaluate(()=>document.querySelector('#plugMine input[data-plug="tv"]').click());await W(500);
+st=await pg.evaluate(()=>({off:!document.querySelector('#plugMine [data-plug="tv"]'),inMore:!!document.querySelector('#plugCatalog button[data-plug="tv"]'),saved:!JSON.parse(localStorage.getItem('omega.settings')).plugins.on.includes('tv')}));
+check('switching a plug-in off moves it to "Add more" and saves it',st.off&&st.inMore&&st.saved,JSON.stringify(st));
+await pg.evaluate(()=>document.querySelector('#plugCatalog button[data-plug="tv"]').click());await W(300);
+st=await pg.evaluate(()=>({on:!!document.querySelector('#plugMine input[data-plug="tv"]:checked'),msg:document.querySelector('#connMsg').textContent}));
+check('Add turns it on, moves it to "On" and says so',st.on&&/TV shows is on/.test(st.msg),JSON.stringify(st));
+await pg.evaluate(()=>{const s=document.querySelector('#plugSearch');s.value='flights';s.dispatchEvent(new Event('input'))});
+const vis=await pg.evaluate(()=>[...document.querySelectorAll('#plugSheet .plugrow')].filter(r=>r.offsetParent&&!r.closest('details')).map(r=>r.querySelector('b').textContent));
+check('search shows only what matches',vis.includes('Kiwi.com')&&!vis.includes('Dictionary'),vis.join(', '));
+await pg.evaluate(()=>{const s=document.querySelector('#plugSearch');s.value='';s.dispatchEvent(new Event('input'))});
+await pg.evaluate(()=>[...document.querySelectorAll('#connCatalog .plugrow')].find(r=>/Tavily/.test(r.textContent)).querySelector('[data-addconn]').click());
+const kb=await pg.evaluate(()=>{const r=[...document.querySelectorAll('#connCatalog .plugrow')].find(r=>/Tavily/.test(r.textContent));const k=r.querySelector('.keybox');return{shown:!k.hidden,input:!!k.querySelector('input[type=password]')}});
+check('a connector that needs a key opens a key box right in its row',kb.shown&&kb.input,JSON.stringify(kb));
 const over=await pg.evaluate(()=>document.documentElement.scrollWidth>innerWidth);check('nothing sticks out sideways',!over);
 console.log(fails?`FAILS: ${fails}`:'FAILS: 0','errors',errs.length?errs.join(' | '):'none');
 await b.close();process.exit(fails||errs.length?1:0)})();
