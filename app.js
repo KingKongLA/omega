@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.10.0';
+const VERSION = '3.11.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -759,19 +759,23 @@ const CONNECTOR_CATALOG = [
   { name: 'Cloudflare Docs', icon: '☁️', url: 'https://docs.mcp.cloudflare.com/mcp', desc: 'Help with Cloudflare websites and hosting' },
   { name: 'Firecrawl', icon: '🔥', url: 'https://mcp.firecrawl.dev/mcp', keyUrl: 'https://mcp.firecrawl.dev/v2/mcp', keyNote: 'Free a few times a day; for more, paste your Firecrawl key (firecrawl.dev)', desc: 'Reads and searches websites, even tricky pages' },
   { name: 'Tavily', icon: '🧭', url: 'https://mcp.tavily.com/mcp/?tavilyApiKey={key}', needsKey: 'Paste your free Tavily key (tavily.com → API keys)', desc: 'Search made for AI: news, research and facts with sources' },
+  { name: 'Trivago', icon: '🏨', url: 'https://mcp.trivago.com/mcp', desc: 'Hotels: live prices from the big booking sites for any city and dates', when: /\b(hotels?|motels?|resorts?|hostels?|airbnb|places? to stay|where (should|can|to) (i|we) stay|accommodations?|lodging|book a room)\b/i, defaults: { country: 'US', currency: 'USD', language: 'EN_US' } },
+  { name: 'Kiwi.com', icon: '✈️', url: 'https://mcp.kiwi.com', desc: 'Flights: cheapest and fastest flights between any two cities, with booking links', when: /\b(flights?|fly(ing)? (to|from|out)|plane tickets?|airfare|air fare|cheap(est)? (tickets? )?to)\b/i, defaults: { currency: 'USD', locale: 'en' }, bare: true, hide: /feedback/i },
   { name: 'Zapier', icon: '⚡', url: '', needsKey: 'Go to mcp.zapier.com, make your MCP server, copy its address and paste it in the address box', desc: 'Connect 8,000+ apps (Gmail, Sheets, Calendar…) through your Zapier account', manual: true },
 ];
 const connOf = c => CONNECTOR_CATALOG.find(x => x.name === c.name) || {};
 // ---- connectors: talk to MCP servers over the internet (JSON-RPC) ----
 let mcpId = 0; const mcpSid = {};
 async function mcpRPC(c, method, params, notify) {
-  const h = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-06-18' };
+  const h = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
+  if (!connOf(c).bare) h['MCP-Protocol-Version'] = '2025-06-18'; // some servers (Kiwi) only allow the basic headers from a browser
   if (c.token) h.Authorization = 'Bearer ' + c.token;
   if (mcpSid[c.id]) h['Mcp-Session-Id'] = mcpSid[c.id];
   const body = notify ? { jsonrpc: '2.0', method, params } : { jsonrpc: '2.0', id: ++mcpId, method, params };
   const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 30000);
   try {
-    const r = await fetch(c.url, { method: 'POST', headers: h, body: JSON.stringify(body), signal: ctl.signal });
+    const go = () => fetch(c.url, { method: 'POST', headers: h, body: JSON.stringify(body), signal: ctl.signal });
+    const r = await go().catch(e => { if (e instanceof TypeError) return sleep(900).then(go); throw e; }); // one retry: some servers miss the first browser check
     const sid = r.headers.get('mcp-session-id'); if (sid) mcpSid[c.id] = sid;
     if (notify) return null;
     if (r.status === 401 || r.status === 403) throw new Error('this connector needs a key (paste a token)');
@@ -788,17 +792,18 @@ async function mcpRPC(c, method, params, notify) {
 async function mcpConnect(c) {
   delete mcpSid[c.id];
   await mcpRPC(c, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'OMEGA', version: VERSION } });
+  if (!(c.id in mcpSid)) mcpSid[c.id] = ''; // connected, even when the server keeps no session
   await mcpRPC(c, 'notifications/initialized', {}, true).catch(() => { });
   const r = await mcpRPC(c, 'tools/list', {});
   c.tools = (r.tools || []).slice(0, 40).map(t => ({ name: t.name, description: clip(t.description || '', 400), schema: t.inputSchema || {} }));
   c.ok = Date.now(); return c;
 }
 async function mcpCall(c, name, args) {
-  if (!mcpSid[c.id]) await mcpConnect(c);
+  if (!(c.id in mcpSid)) await mcpConnect(c);
   let r;
   try { r = await mcpRPC(c, 'tools/call', { name, arguments: args || {} }); }
   catch (e) { if (e.status === 400 || e.status === 404 || /session/i.test(e.message)) { await mcpConnect(c); r = await mcpRPC(c, 'tools/call', { name, arguments: args || {} }); } else throw e; }
-  const out = (r.content || []).map(p => p.type === 'text' ? p.text : p.type === 'resource' && p.resource ? p.resource.text || '' : '').join('\n');
+  const out = (r.content || []).map(p => p.type === 'text' ? p.text : p.type === 'resource' && p.resource ? p.resource.text || '' : '').map(x => { try { return JSON.stringify(JSON.parse(x)); } catch (_) { return x; } }).join('\n'); // squeeze JSON so more results fit
   if (r.isError) throw new Error(clip(out || 'the tool failed', 120));
   return out;
 }
@@ -821,12 +826,12 @@ function catalogTools(text, qtext) {
 async function routedTools(text, qtext, ui) {
   const P = plugSettings(), cands = [];
   for (const p of P.custom) cands.push({ id: 'p:' + p.id, label: p.name, line: `${p.name}: ${p.desc || 'no description'} | args {"q":"search words"}`, run: a => runCustom(p, a.q || cleanQuery(qtext)) });
-  for (const c of P.conn.filter(c => !c.web)) for (const t of (c.tools || [])) cands.push({ id: `c:${c.id}:${t.name}`, label: `${c.name} (${t.name})`, line: `${c.name} → ${t.name}: ${t.description} | ${JSON.stringify(shortSchema(t.schema))}`, run: async a => ({ label: c.name, text: `${c.name.toUpperCase()} CONNECTOR, tool ${t.name}:\n` + clip(await mcpCall(c, t.name, a), 6000), sources: [{ title: c.name, url: c.url.replace(/\/mcp\/?$/, '') }] }) });
+  for (const c of P.conn.filter(c => !c.web)) for (const t of (c.tools || []).filter(t => !(connOf(c).hide && connOf(c).hide.test(t.name)))) cands.push({ id: `c:${c.id}:${t.name}`, label: `${c.name} (${t.name})`, when: connOf(c).when, line: `${c.name} → ${t.name}: ${t.description} | ${JSON.stringify(shortSchema(t.schema))}`, run: async a0 => { const a = Object.assign({}, connOf(c).defaults || {}, a0); return ({ label: c.name, text: `${c.name.toUpperCase()} CONNECTOR, tool ${t.name}:\n` + clip(await mcpCall(c, t.name, a), 6000), sources: [{ title: c.name, url: c.url.replace(/\/mcp\/?$/, '') }] }); } });
   if (!cands.length) return [];
   // only ask the brain when the message actually sounds like one of these tools (fast: most messages skip this)
   const words = new Set((text.toLowerCase().match(/[a-z0-9][a-z0-9_-]{2,}/g) || []).filter(w => !PAST_STOP.has(w) && !STOPW.has(w)));
   if (/\b[\w.-]+\/[\w.-]+\b/.test(text)) words.add('repository').add('github');
-  const fits = c => { const desc = (c.label + ' ' + c.line).toLowerCase(); if (desc.includes(c.label.toLowerCase().split(/[\s(]/)[0]) && text.toLowerCase().includes(c.label.toLowerCase().split(/[\s(]/)[0])) return 9; let n = 0; for (const w of words) if (w.length >= 4 && desc.includes(w.replace(/s$/, ''))) n++; return n; };
+  const fits = c => { if (c.when && c.when.test(text)) return 9; const desc = (c.label + ' ' + c.line).toLowerCase(); if (desc.includes(c.label.toLowerCase().split(/[\s(]/)[0]) && text.toLowerCase().includes(c.label.toLowerCase().split(/[\s(]/)[0])) return 9; let n = 0; for (const w of words) if (w.length >= 4 && desc.includes(w.replace(/s$/, ''))) n++; return n; };
   const scored = cands.map(c => [c, fits(c)]).filter(([, s]) => s >= 2);
   if (!scored.length) return [];
   if (ui) step(ui, '🧩 Picking the right plug-in');
@@ -834,7 +839,7 @@ async function routedTools(text, qtext, ui) {
     return cands.filter(c => c.id.startsWith('p:') && new RegExp('\\b' + c.label.split(/\s+/)[0].replace(/[^\w]/g, '') + '\\b', 'i').test(text)).slice(0, 2).map(c => [c.id, () => c.run({ q: cleanQuery(qtext) }), `🧩 Using ${c.label}`]);
   }
   const offer = scored.sort((x, y) => y[1] - x[1]).slice(0, 8).map(([c]) => c);
-  const sys = 'You decide which of the user\'s tools (if any) would really help answer their latest message. Only pick a tool when it clearly fits; most messages need none. Fill in the args from the message.\nTools (id | what it does | args):\n' + offer.map((c, i) => `${i + 1}. ${c.id} | ${c.line}`).join('\n') + '\nReply with JSON only: {"calls":[{"id":"...","args":{}}]} with at most 2 calls, or {"calls":[]}';
+  const sys = 'You decide which of the user\'s tools (if any) would really help answer their latest message. Only pick a tool when it clearly fits; most messages need none. Fill in the args from the message. ' + `Today is ${new Date().toISOString().slice(0, 10)} (${new Date().toLocaleDateString('en-US', { weekday: 'long' })}); turn words like "next weekend" or "in December" into real future dates in the format each tool asks for.${profile.city ? ` The user lives in ${profile.city} (use it when they don't say where they leave from).` : ''}` + '\nTools (id | what it does | args):\n' + offer.map((c, i) => `${i + 1}. ${c.id} | ${c.line}`).join('\n') + '\nReply with JSON only: {"calls":[{"id":"...","args":{}}]} with at most 2 calls, or {"calls":[]}';
   const prev = prevUserText();
   const o = { maxTokens: 300, temperature: 0, bg: true, onText: () => { } };
   let out = ''; const cands0 = cands;
@@ -1980,7 +1985,7 @@ async function send(opts = {}) {
     if (/^(what'?s|whats|what is|what was|what'?s|do you know|do you remember|remember|you remember|tell me)\s+my name\b|^who am i\b|\bwhat(?:'?s| is| was) my name\b/i.test(text) && profile.name) { turn.text = `Your name is ${profile.name}.`; render(ui.ans, turn.text); return; }
     // "what can you do?": a real list of OMEGA's abilities (the brain itself doesn't know them)
     if (!att && /^(?:yo |hey |so |ok |omega,? )*(?:what can (?:you|omega) do|what (?:are|r) (?:your|omega'?s) (?:features|abilities|skills)|what do you do|how do i use (?:you|omega|this)|help|what can i (?:ask|do with) (?:you|omega|this))\??$/i.test(text.trim())) {
-      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, music, books, TV, earthquakes, your own web services, and MCP connectors like DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
+      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
       render(ui.ans, turn.text); return;
     }
     const pic = att ? null : pictureRequest(text);

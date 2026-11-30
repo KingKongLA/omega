@@ -7,9 +7,10 @@ cd tests && npm install
 cd .. && python3 -m http.server 8766 &      # serve the site from the repo root
 cd tests
 node site_test.js http://localhost:8766/index.html   # main test: must say FAILS: 0
-for t in route ui ui2 xss st3 vunit team mem follow keys3 conn2 plugtest stop2; do node $t.js http://localhost:8766/index.html; done
+for t in route ui ui2 xss st3 vunit team mem follow keys3 conn2 plugtest travel stop2; do node $t.js http://localhost:8766/index.html; done
 ```
 
+- Run them one at a time (ui.js and stop2.js share one Chrome profile).
 - Set `CHROME=/path/to/chrome` if Chrome isn't at /usr/bin/google-chrome.
 - Every test should end with `errors none` (or PASS / SAFE / n/n).
 - `cloud.js` expects photos to go to an OpenRouter key; OpenRouter's free models are text only,

@@ -41,8 +41,8 @@ async function mockFetch(url) {
   if (url.includes('news.google.com')) return R(RSS, 'text');
   if (url.includes('api.duckduckgo.com')) return R({ AbstractText: 'The Lakers are a basketball team.', AbstractURL: 'https://en.wikipedia.org/wiki/Lakers', AbstractSource: 'Wikipedia' });
   if (url.includes('rss.nytimes.com')) return R(RSS.replace(/GTA 6 trailer breaks records - IGN/,'NYT top story'), 'text');
-  if (url.includes('r.jina.ai/https://lite.duckduckgo.com')) return R(require('fs').readFileSync('/tmp/lite.md','utf8'), 'text');
-  if (url.includes('r.jina.ai/https://search.yahoo.com')) return R(require('fs').readFileSync('/tmp/yahoo.md','utf8'), 'text');
+  if (url.includes('r.jina.ai/https://lite.duckduckgo.com')) return R(require('fs').readFileSync(__dirname+'/fixtures/lite.md','utf8'), 'text');
+  if (url.includes('r.jina.ai/https://search.yahoo.com')) return R(require('fs').readFileSync(__dirname+'/fixtures/yahoo.md','utf8'), 'text');
   if (url.includes('bing.com/news')) return R(RSS.replace('https://news.google.com/a1','http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fwww.ign.com%2fgta6&amp;c=1'), 'text');
   if (url.includes('html.duckduckgo.com')) return R(DDGHTML, 'text');
   if (url.includes('w/api.php')) return R({ query: { search: [{ title: 'Los Angeles Lakers' }] } });
