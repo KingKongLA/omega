@@ -3,7 +3,7 @@ const p=require('puppeteer-core');
 (async()=>{const b=await p.launch({executablePath:process.env.CHROME||'/usr/bin/google-chrome',headless:'new',userDataDir:require('os').tmpdir()+'/prof-shopev'+Date.now(),args:['--no-sandbox','--disable-gpu']});
 const pg=await b.newPage();const errs=[];pg.on('pageerror',e=>errs.push(e.message));
 const sse=t=>'data: '+JSON.stringify({model:'m',choices:[{delta:{content:t},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n';
-const prompts=[],routerSys=[],calls=[];
+const prompts=[],routerSys=[],calls=[];let routerBroken=0;
 const tools={deals:[{name:'search_products',description:'One-stop price comparison: search Amazon, Walmart, Target, Best Buy',inputSchema:{type:'object',properties:{query:{type:'string'},limit:{type:'integer'}},required:['query']}},{name:'get_deals',description:"Get today's biggest discounts",inputSchema:{type:'object',properties:{limit:{type:'integer'}}}}],
  events:[{name:'search_events',description:'Search upcoming events in one city',inputSchema:{type:'object',additionalProperties:false,required:['city'],properties:{city:{type:'string'},query:{type:'string'},from:{type:'string'},to:{type:'string'},limit:{type:'integer'}}}},{name:'get_event',description:'Get one event by id',inputSchema:{type:'object',additionalProperties:false,properties:{city:{type:'string'},id:{type:'string'}}}},{name:'list_cities',description:'List cities',inputSchema:{type:'object',additionalProperties:false,properties:{}}}]};
 await pg.setRequestInterception(true);
@@ -20,7 +20,7 @@ pg.on('request',r=>{const u=r.url();const H={'access-control-allow-origin':'*','
  if(/pollinations/.test(u)&&r.method()==='OPTIONS')return r.respond({status:204,headers:H});
  if(/vercel\.app/.test(u))return r.respond({status:404,headers:H,body:''});
  if(/pollinations/.test(u)&&r.method()==='POST'){const body=JSON.parse(r.postData()||'{}');const sys=body.messages[0].content||'';const last=body.messages[body.messages.length-1].content;
-   if(/decide which of the user's tools/.test(sys)){routerSys.push(sys);const sp=(sys.match(/\d+\. (c:[^ ]+:search_products)/)||[])[1],se=(sys.match(/\d+\. (c:[^ ]+:search_events)/)||[])[1];
+   if(/decide which of the user's tools/.test(sys)){routerSys.push(sys);if(routerBroken)return r.respond({status:200,contentType:'text/event-stream',headers:H,body:'data: {"error":{"message":"upstream error"}}\n\n'});const sp=(sys.match(/\d+\. (c:[^ ]+:search_products)/)||[])[1],se=(sys.match(/\d+\. (c:[^ ]+:search_events)/)||[])[1];
      let c=[];if(/airpods/i.test(last)&&sp)c=[{id:sp,args:{query:'airpods pro'}}];if(/comedy/i.test(last)&&se)c=[{id:se,args:{city:'Los Angeles',query:'comedy',from:'2026-12-04',to:'2026-12-06'}}];
      return r.respond({status:200,contentType:'text/event-stream',headers:H,body:sse(JSON.stringify({calls:c}))})}
    if(/long-term memory|standalone web search/.test(sys))return r.respond({status:200,contentType:'text/event-stream',headers:H,body:sse('{"add":[]}')});
@@ -51,6 +51,14 @@ const ec=calls.find(c=>c.mcp==='events');check('strict tool: no rejected extra f
 check('helper tools hidden from the brain',!routerSys.some(s=>/get_event|list_cities/.test(s)));
 c1=await card();check('event card: title, time, place, price, link',/Test Comedy Night — Dec 5, 8:00 PM, The Test Club, Hollywood · \$20 · https:\/\/ev\/1/.test(c1),c1);
 const n0=routerSys.length;await ask('price of bitcoin');check('bitcoin price does not force the shopping connector',!(routerSys.slice(n0).some(s=>/clearly asks for: AgentDeals/.test(s))));
+routerBroken=1;let k0=calls.length;pr=await ask('cheapest nintendo switch 2 for cyber monday');
+let g=calls.slice(k0).find(c=>c.mcp==='deals');check('broken brain: still goes straight to AgentDeals',g&&g.name==='search_products'&&g.arguments.query==='nintendo switch 2',JSON.stringify(g&&g.arguments));
+check('broken brain: price card still shows',/🛒 Prices/.test(await card()));
+k0=calls.length;pr=await ask('any free comedy shows in san diego this weekend');
+g=calls.slice(k0).find(c=>c.mcp==='events');const sat=(()=>{const n=new Date();const d=n.getDay()===0?0:(6-n.getDay()+7)%7;return new Date(n.getFullYear(),n.getMonth(),n.getDate()+d).toLocaleDateString('en-CA')})();
+check('broken brain: still goes straight to What\'s Up In',g&&g.name==='search_events'&&/san diego/i.test(g.arguments.city)&&g.arguments.query==='comedy'&&g.arguments.free===true&&g.arguments.from===sat,JSON.stringify(g&&g.arguments));
+k0=calls.length;await ask('price of bitcoin');check('broken brain: bitcoin never goes to shopping',!calls.slice(k0).some(c=>c.mcp==='deals'));
+routerBroken=0;
 const caps=await (async()=>{await ask('what can you do');return pg.evaluate(()=>[...document.querySelectorAll('.bot .ans')].pop().innerText)})();
 check('"what can you do" mentions the new connectors',/AgentDeals/.test(caps)&&/What's Up In/.test(caps));
 console.log('FAILS:',fails,'errors',errs.length?errs.join(' | '):'none');await b.close();process.exit(fails?1:0)})();

@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.13.0';
+const VERSION = '3.13.1';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -787,6 +787,23 @@ CONNECTOR_CATALOG.find(c => c.name === "What's Up In").format = t => {
   const when = e => e.start ? niceTime(e.start) : e.date ? new Date(e.date + 'T12:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : '';
   return `🎟️ Events${o.city ? ' in ' + o.city : ''} (What's Up In):\n` + list.slice(0, 8).map(e => `• ${e.title} — ${when(e)}${e.location ? ', ' + clip(e.location, 60) : ''}${e.free ? ' · free' : e.price ? ' · ' + clip(e.price, 40) : ''}${e.link ? ` · ${e.link}` : ''}`).join('\n');
 };
+// when the free brain is too busy to pick, OMEGA still goes straight to the connector you clearly asked for
+const ymd = d => d.toLocaleDateString('en-CA');
+CONNECTOR_CATALOG.find(c => c.name === 'AgentDeals').guess = t => {
+  const q = cleanQuery(t).replace(/\b(what'?s|what is|whats|the|find|show|me|get|i want|i need|right now|now|today|currently|cheapest|best price( for| on| of)?|lowest price( for| on| of)?|prices? (of|for|on)|how much (is|are|does|do|for)( a| an| the)?|cost|costs|deals? (on|for)|best deals?|on sale|black friday|cyber monday|where (can|should|do|to) (i )?buy( a| an| the)?|compare prices( for| on)?|shopping for|worth buying|buy|a|an|some|new|please|bro|any|for|on|of|at)\b/gi, ' ').replace(/[?!.]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return q ? { tool: 'search_products', args: { query: q } } : { tool: 'get_deals', args: {} };
+};
+CONNECTOR_CATALOG.find(c => c.name === "What's Up In").guess = t => {
+  const raw = rawPlace(t), city = (raw && (PLACE_ALIASES[raw.toLowerCase()] || raw)) || profile.city || 'Los Angeles';
+  const now = new Date(), add = n => new Date(now.getFullYear(), now.getMonth(), now.getDate() + n);
+  let from = '', to = '';
+  if (/\btonight|today\b/i.test(t)) from = to = ymd(now); else if (/\btomorrow\b/i.test(t)) from = to = ymd(add(1));
+  else if (/\bweekend\b/i.test(t)) { const sat = (6 - now.getDay() + 7) % 7 + (/next weekend/i.test(t) ? 7 : 0); from = ymd(add(now.getDay() === 0 && !/next/i.test(t) ? 0 : sat)); to = ymd(add(now.getDay() === 0 && !/next/i.test(t) ? 0 : sat + 1)); }
+  const kind = (t.match(/\b(concerts?|comedy|stand-?up|festivals?|live music|jazz|hip.?hop|rap|dj|parties|party|nightlife|food|markets?|art|museums?|exhibits?|sports|kids|family|dance|theat(er|re)|movies?|film)\b/i) || [])[1];
+  const args = { city }; if (from) Object.assign(args, { from, to });
+  if (kind) args.query = kind.replace(/s$/i, '').replace(/stand-?up/i, 'comedy'); if (/\bfree\b/i.test(t)) args.free = true;
+  return { tool: 'search_events', args };
+};
 // ---- connectors: talk to MCP servers over the internet (JSON-RPC) ----
 let mcpId = 0; const mcpSid = {};
 async function mcpRPC(c, method, params, notify) {
@@ -881,6 +898,10 @@ async function routedTools(text, qtext, ui) {
   };
   let picked = await ask1();
   for (let i = 0; !picked && strong.length && i < 2 && !stopFlag; i++) { if (ui) step(ui, '🧩 Asking again (the free brain was busy)'); await sleep(2500 + i * 2500); cloudCoolUntil = 0; picked = await ask1(); } // you clearly asked for it: don't give up after one busy answer
+  if ((!picked || !picked.length) && strong.length) { // you clearly asked for it but the brain didn't pick: go straight there with a simple guess
+    const g = []; for (const n of strong) { const c = P.conn.find(x => x.name === n), gu = c && connOf(c).guess && connOf(c).guess(text), cd = gu && cands.find(x => x.id === `c:${c.id}:${gu.tool}`); if (cd) g.push({ id: cd.id, args: gu.args }); }
+    if (g.length) picked = g;
+  }
   return (picked || []).map(x => { const c = cands.find(c => c.id === x.id); return [c.id, () => c.run(x.args && typeof x.args === 'object' ? x.args : {}), `🧩 Using ${c.label}`]; });
 }
 // ---- the Plug-ins screen ----
