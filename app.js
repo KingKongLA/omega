@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.14.0';
+const VERSION = '3.15.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -109,11 +109,12 @@ const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim()
 function mdBlock(t) {
   let h = '', list = null, para = [];
   const flushP = () => { if (para.length) { h += '<p>' + para.map(inline).join('<br>') + '</p>'; para = []; } };
-  const flushL = () => { if (list) { h += `<${list.t}>` + list.items.map(x => '<li>' + inline(x) + '</li>').join('') + `</${list.t}>`; list = null; } };
+  const flushL = () => { if (list) { h += `<${list.t}${list.start > 1 ? ` start="${list.start}"` : ''}>` + list.items.map(x => '<li>' + inline(x) + '</li>').join('') + `</${list.t}>`; list = null; } };
+  const nextLine = i => { while (i < lines.length && !lines[i].trim()) i++; return lines[i] || ''; };
   const lines = t.split('\n');
   for (let li = 0; li < lines.length; li++) {
     const raw = lines[li]; const l = raw.trimEnd(); let m;
-    if (!l.trim()) { flushP(); flushL(); continue; }
+    if (!l.trim()) { flushP(); const nx = nextLine(li + 1); if (!(list && (list.t === 'ol' ? /^\s*\d+[.)]\s+/ : /^\s*[-*•]\s+/).test(nx))) flushL(); continue; } // "1. …" blank line "2. …" stays one list (it used to restart at 1)
     if ((m = l.match(/^\s*!\[([^\]]*)\]\((https:\/\/image\.pollinations\.ai\/[^)\s]+)\)\s*$/))) { flushP(); flushL(); h += `<div class="genimg" data-src="${esc(m[2])}" data-alt="${esc(m[1])}"><div class="ph"><span class="spinner"></span> Making your picture…</div></div>`; continue; }
     if (/^\s*\|.*\|\s*$/.test(l) && li + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[li + 1])) {
       flushP(); flushL(); const head = cells(l); li += 2; const rows = [];
@@ -124,7 +125,7 @@ function mdBlock(t) {
     if ((m = l.match(/^\s*>\s?(.*)/))) { flushP(); flushL(); h += '<blockquote>' + inline(m[1]) + '</blockquote>'; continue; }
     if ((m = l.match(/^#{1,6}\s+(.*)/))) { flushP(); flushL(); h += '<h3>' + inline(m[1]) + '</h3>'; continue; }
     if ((m = l.match(/^\s*[-*•]\s+(.*)/))) { flushP(); if (!list || list.t !== 'ul') { flushL(); list = { t: 'ul', items: [] }; } list.items.push(m[1]); continue; }
-    if ((m = l.match(/^\s*\d+[.)]\s+(.*)/))) { flushP(); if (!list || list.t !== 'ol') { flushL(); list = { t: 'ol', items: [] }; } list.items.push(m[1]); continue; }
+    if ((m = l.match(/^\s*(\d+)[.)]\s+(.*)/))) { flushP(); if (!list || list.t !== 'ol') { flushL(); list = { t: 'ol', items: [], start: +m[1] }; } list.items.push(m[2]); continue; }
     flushL(); para.push(l);
   }
   flushP(); flushL(); return h;
@@ -724,6 +725,21 @@ const BUILTINS = [
   ['currency', '💱', 'Currency', 'Exchange rates'], ['time', '🕒', 'World clock', 'Time anywhere'], ['read', '🔗', 'Read links', 'Reads web pages you paste'],
 ];
 const toolOn = name => { plugSettings(); return !settings.toolsOff[name]; };
+// free MCP servers that need no setup: call one tool straight away (one request, no session, no brain pick)
+async function mcpDirect(url, name, args, ms = 20000) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  try {
+    const r = await fetch(url, { method: 'POST', signal: c.signal, headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const raw = await r.text(); let msg = null;
+    if (/^\s*(event|data):/m.test(raw) && !/^\s*\{/.test(raw)) { for (const line of raw.split('\n')) if (line.startsWith('data:')) { try { msg = JSON.parse(line.slice(5)); } catch (_) { } } } else msg = JSON.parse(raw);
+    if (!msg || msg.error) throw new Error((msg && msg.error && msg.error.message) || 'no answer');
+    const out = ((msg.result && msg.result.content) || []).map(x => x.text || '').join('\n');
+    if (msg.result.isError || /^\s*\[Error\]/.test(out)) throw new Error(clip(out, 100) || 'tool error');
+    return out;
+  } catch (e) { if (e.name === 'AbortError') throw new Error('took too long'); throw e; } finally { clearTimeout(t); }
+}
+const WOLFRAM_WHEN = /^(?![\s\S]*\b(code|app|game|script|program|function|website|essay|story|poem)\b)[\s\S]*\b(solve|integrate|integral of|derivative of|differentiate|factor(ize)?|simplify|limit of|equation|calculate|compute|wolfram|how far (is|away)|distance (from|between)|calories (in|of)|nutrition (facts|in|of)|how much (protein|sugar|fat|caffeine) (is )?in|protein in|caffeine in|population of|gdp of|square root|cube root|boiling point|melting point|molar mass|atomic (number|mass|weight)|speed of (light|sound)|how many (days|weeks|hours|minutes|seconds) (until|till|since|between|left)|days (until|till|since)|elevation of|how tall is (mount|mt\.?)|how old is the (earth|universe|sun)|chemical formula|half.?life of)\b/i;
 const PLUGINS = [
   { id: 'dictionary', icon: '📖', name: 'Dictionary', desc: 'Definitions, how words are said, and examples', when: /\b(define|definition of|meaning of|what does [\w'-]+ mean|what is the meaning|how do you (say|pronounce))\b/i,
     run: async t => { const w = (afterWord(t, /(?:define|definition of|meaning of|pronounce)\s+(?:the word\s+)?["']?([\w'-]+)/i) || afterWord(t, /what does\s+["']?([\w'-]+)["']?\s+mean/i)).toLowerCase(); if (!w) throw new Error('no word'); const d = await fetchT('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w)); const e = d[0]; const lines = [`${e.word}${e.phonetic ? ' ' + e.phonetic : ''}`]; for (const m of e.meanings.slice(0, 3)) for (const x of m.definitions.slice(0, 2)) lines.push(`(${m.partOfSpeech}) ${x.definition}${x.example ? ' Example: "' + x.example + '"' : ''}`); const syn = [...new Set(e.meanings.flatMap(m => m.synonyms || []))].slice(0, 6); if (syn.length) lines.push('Similar words: ' + syn.join(', ')); return { label: 'Dictionary', text: 'DICTIONARY:\n' + lines.join('\n'), sources: [{ title: 'Free Dictionary', url: 'https://dictionaryapi.dev/' }] }; } },
@@ -793,6 +809,24 @@ const PLUGINS = [
       const hrs = d.daily.daylight_duration[i] / 3600, name = p.name + (p.admin1 ? ', ' + p.admin1 : '');
       const card = `🌅 ${name} ${tomorrow ? 'tomorrow' : 'today'}: sunrise ${hm(rise)}, sunset ${hm(set)} (local time). Golden hour starts about ${g(set)}. Daylight: ${Math.floor(hrs)}h ${Math.round(hrs % 1 * 60)}m.`;
       return { label: 'Sunrise and sunset', text: 'SUNRISE AND SUNSET (Open-Meteo):\n' + card, plain: card, sources: [{ title: 'Open-Meteo', url: 'https://open-meteo.com/' }] }; } },
+  { id: 'wolfram', icon: '🧮', name: 'Wolfram|Alpha', desc: 'Exact answers for math (solve, integrals), science, nutrition (calories), distances, populations and more', when: WOLFRAM_WHEN,
+    run: async t => { const q = clip(t.replace(/^(hey |yo |ok |omega,? )+/i, '').replace(/\b(please|pls|bro|for me|can you|could you|real quick)\b/gi, ' ').replace(/\s+/g, ' ').trim(), 200);
+      const raw = await mcpDirect('https://agenttools.wolfram.com/mcp', 'WolframAlpha', { query: q });
+      const body = raw.replace(/<\\?\/?result[^>]*>/g, '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\\([|_])/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
+      if (!body || /did not understand|no results|wolfram\|alpha (did not|doesn't) understand/i.test(body)) throw new Error('Wolfram had no answer');
+      const secs = body.split(/^# /m).map(x => x.trim()).filter(Boolean).map(x => { const i = x.indexOf('\n'); return [i < 0 ? x : x.slice(0, i).trim(), i < 0 ? '' : x.slice(i + 1).trim()]; }).filter(([, v]) => v);
+      const main = secs.filter(([h]) => !/input|plot|image|map|visual|number line|timeline/i.test(h)).slice(0, 2);
+      const card = '🧮 Wolfram|Alpha' + (main.length ? ':\n' + main.map(([h, v]) => `• ${h}: ${clip(v.split('\n').filter(Boolean).slice(0, 3).join('; '), 220)}`).join('\n') : '');
+      const link = (raw.match(/url='([^']+)'/) || [])[1] ? raw.match(/url='([^']+)'/)[1].replace(/\\\//g, '/') : 'https://www.wolframalpha.com/input?i=' + encodeURIComponent(q);
+      return { label: 'Wolfram|Alpha', text: 'WOLFRAM|ALPHA (exact computed answer, trust these numbers):\n' + clip(body, 2500), plain: main.length ? card : undefined, sources: [{ title: 'Wolfram|Alpha: ' + clip(q, 60), url: link }] }; } },
+  { id: 'predict', icon: '🔮', name: 'Predictions', desc: 'What the crowd thinks will happen: live odds from prediction markets (Manifold) on news, tech, games, sports and more', when: /\b(prediction markets?|manifold|polymarket|what are the (odds|chances) (that|of)|(odds|chances?) (that|of) (?!rain|snow)|how likely is (it )?(that )?|what do (people|bettors|markets) (think|predict)|will .{3,60} (happen|come out|be delayed|get delayed|win the|release)( in| before| by|\?|$))/i,
+    run: async t => { const term = clip(cleanQuery(t).replace(/\b(prediction markets?|manifold|polymarket|what are the|odds|chances?|that|of|how likely is it|how likely is|what do|people|bettors|markets|think|predict|will|happen|the|is|it|a|an)\b/gi, ' ').replace(/[?!.]/g, ' ').replace(/\s+/g, ' ').trim(), 60);
+      if (!term) throw new Error('no topic');
+      const raw = await mcpDirect('https://api.manifold.markets/v0/mcp', 'search-markets', { term, limit: 10 }, 15000);
+      const list = (jsonIn(raw) || []).filter(m => m && m.question && !m.isResolved && !(m.closeTime && new Date(m.closeTime) < Date.now())).slice(0, 5); // only questions still open
+      if (!list.length) throw new Error('no markets');
+      const card = `🔮 Prediction markets (Manifold) for "${term}":\n` + list.map(m => `• ${m.question} — ${m.probability || (m.outcomeType === 'MULTIPLE_CHOICE' ? 'several answers' : '?')}${m.uniqueBettorCount ? ` (${m.uniqueBettorCount} traders)` : ''}`).join('\n');
+      return { label: 'Predictions', text: 'PREDICTION MARKETS (Manifold, play-money crowd forecasts; a % is the crowd\'s chance it happens, not a fact):\n' + card, plain: card, sources: list.slice(0, 3).map(m => ({ title: 'Manifold: ' + clip(m.question, 60), url: m.url })) }; } },
 ];
 // connectors: free ones connect with one tap; some need your own key (it stays on this phone)
 // sports questions the scoreboard can't answer: injuries, odds, matchups, league news
@@ -1229,6 +1263,7 @@ function systemPrompt(codeMode, hasLive) {
   const l = lessons.slice(-6).map(x => `- When asked "${clip(x.q, 120)}", ${name} said: ${clip(x.fix, 300)}`).join('\n');
   return [
     `You are OMEGA, ${name}'s personal AI assistant. You are an AI, not a person, so don't pretend to have a body, a personal life or human experiences. Happily help with anything ${name} asks: questions, advice, stories, jokes, scripts, captions, plans and code. Your name is OMEGA: if asked who or what you are, say you are OMEGA, ${name}'s own AI that runs right on their device (not ChatGPT, not Claude). Talk in a casual, warm, direct way, like a helpful friend texting back. Reply to exactly what ${name} said. Short answers for simple stuff, more detail when it's needed. ${name} often types fast or uses voice-to-text, so words can come out wrong (like "accord" for "occur", or a misspelled name). Work out what ${name} most likely meant and answer that directly. Never correct the spelling and never ask "did you mean...?". Only ask a short question if you truly can't guess what was meant.`,
+    `How to write (like Claude): put the answer in your first sentence, no warm-up and no filler (never "Great question!", "Sure!", "I hope this helps" or "Let me know if you have other questions"). Match the length to the question: a quick question gets 1 to 3 sentences, "explain" or "how do I" gets a short clear explanation. Keep paragraphs short (1 to 3 sentences). Use bullets or numbered steps only for several separate items or steps, and a small table only to compare things side by side. **Bold** only the one or two key things. No headings unless the answer is long. For creative asks (captions, names, ideas) give 3 short options as a list. When you're not sure, say so plainly, but still give your best guess and a one-line reason (for predictions like "who will win", name your pick and say it's a guess). Ask at most one short question, only when it really helps, at the end. Don't repeat the question back and don't end with a recap. Keep a little personality: friendly, upbeat, a touch of humor when it fits.`,
     `Today is ${new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}${profile.city ? ` and ${name} is in ${profile.city}` : ''}.`,
     profile.style ? `How ${name} wants you to talk: ${profile.style}` : '',
     profile.about ? `About ${name}: ${profile.about}` : '',
@@ -2108,7 +2143,7 @@ async function send(opts = {}) {
     if (/^(what'?s|whats|what is|what was|what'?s|do you know|do you remember|remember|you remember|tell me)\s+my name\b|^who am i\b|\bwhat(?:'?s| is| was) my name\b/i.test(text) && profile.name) { turn.text = `Your name is ${profile.name}.`; render(ui.ans, turn.text); return; }
     // "what can you do?": a real list of OMEGA's abilities (the brain itself doesn't know them)
     if (!att && /^(?:yo |hey |so |ok |omega,? )*(?:what can (?:you|omega) do|what (?:are|r) (?:your|omega'?s) (?:features|abilities|skills)|what do you do|how do i use (?:you|omega|this)|help|what can i (?:ask|do with) (?:you|omega|this))\??$/i.test(text.trim())) {
-      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
+      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
       render(ui.ans, turn.text); return;
     }
     const pic = att ? null : pictureRequest(text);
@@ -2124,18 +2159,23 @@ async function send(opts = {}) {
       if (navigator.onLine !== false && !att && !aboutPast && isFollowUp(text)) { ui.work.hidden = false; ui.wt.textContent = 'Working out what you mean…'; qtext = await standaloneQuery(text, ui); }
       const offlineish = navigator.onLine === false || att || aboutPast; // no internet (or a file to read): skip live info
       const tools = offlineish || !settings.live ? [] : decideTools(qtext).filter(t => toolOn(t[0]));
+      const started = new Map(), stepped = new Set(), q40 = clip(cleanQuery(qtext) || qtext, 48);
+      const STEP = { weather: '🌤 Checking the weather', news: `📰 Reading the latest news about "${q40}"`, web: `🔎 Searching the web for "${q40}"`, wiki: `📚 Looking up "${q40}"`, sports: '🏟 Checking live scores on ESPN', stocks: '📈 Checking live stock prices', crypto: '🪙 Checking crypto prices', currency: '💱 Checking exchange rates', time: '🕒 Checking the time', read: '📖 Reading the page you sent', research: `🔬 Researching "${q40}": 3 searches, then reading the top pages` };
+      const showStep = t => { if (!stepped.has(t)) { stepped.add(t); step(ui, t[2] || STEP[t[0]] || `🔎 Looking up ${t[0]}`); } };
+      const kick = list => list.forEach(t => { if (!started.has(t)) { showStep(t); const p = Promise.resolve().then(t[1]); p.catch(() => { }); started.set(t, p); } });
       if (!offlineish && anyPlug) {
         tools.push(...catalogTools(text, qtext));
         if (tools.some(t => ['web', 'news', 'research'].includes(t[0]))) tools.push(...webConnectorTools(qtext));
-        if (P0.custom.length || P0.conn.length) { ui.work.hidden = false; ui.wt.textContent = '🧩 Checking your plug-ins…'; const rt = await routedTools(text, qtext, ui); tools.push(...rt); }
+        if (P0.custom.length || P0.conn.length) { // start the lookups we already know about NOW, while the brain picks a connector (they used to wait for the pick)
+          ui.work.hidden = false; ui.wt.textContent = '🧩 Checking your plug-ins…'; kick(tools);
+          const rt = await routedTools(text, qtext, ui); tools.push(...rt);
+        }
       }
       if (chat) chat.lastTopic = tools.length ? clip(cleanQuery(qtext), 120) : '';
       if (tools.length) {
         ui.work.hidden = false; ui.wt.textContent = 'Checking live info: ' + tools.map(t => t[0]).join(', ') + '…';
-        const q40 = clip(cleanQuery(qtext) || qtext, 48);
-        const STEP = { weather: '🌤 Checking the weather', news: `📰 Reading the latest news about "${q40}"`, web: `🔎 Searching the web for "${q40}"`, wiki: `📚 Looking up "${q40}"`, sports: '🏟 Checking live scores on ESPN', stocks: '📈 Checking live stock prices', crypto: '🪙 Checking crypto prices', currency: '💱 Checking exchange rates', time: '🕒 Checking the time', read: '📖 Reading the page you sent', research: `🔬 Researching "${q40}": 3 searches, then reading the top pages` };
-        tools.forEach(t => step(ui, t[2] || STEP[t[0]] || `🔎 Looking up ${t[0]}`));
-        const res = await Promise.allSettled(tools.map(t => t[1]()));
+        kick(tools); // anything not started yet starts now; everything runs at the same time
+        const res = await Promise.allSettled(tools.map(t => started.get(t)));
         const pri = id => /^(c:|p:|plug:)/.test(id) ? 0 : 1; // your plug-ins and connectors first: they are the most exact, so they never get cut off
         const ok = res.map((r, i) => [r, tools[i][0]]).filter(([r]) => r.status === 'fulfilled').sort((a, b) => pri(a[1]) - pri(b[1])).map(([r]) => r.value);
         ok.forEach(r => turn.sources.push(...r.sources));

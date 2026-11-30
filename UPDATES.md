@@ -4,6 +4,23 @@
 - **Never make Kevin ask twice.** OMEGA goes straight to the info he asks for. No "busy, try again" messages: when the free cloud brain or a connector is busy, OMEGA keeps trying by itself, and if it still can't, it shows the real info it found as a clean card (never raw data).
 - Everything stays free ($0), works on his iPhone (Safari), and no keys ever go in this repo.
 
+## Nov 30, 2026, 9:31 AM (LA) – 3.15.0
+- New free plug-in: 🧮 Wolfram|Alpha. Exact answers for math ("solve x^2 - 5x + 6 = 0"), science, calories ("calories in a Big Mac"), distances ("how far is LA from Tokyo"), populations and "how many days until…". Already switched on.
+- New free plug-in: 🔮 Predictions. Live crowd odds from Manifold prediction markets ("what are the odds GTA 6 gets delayed again"). Already switched on.
+- Faster: when you have connectors, OMEGA now starts the weather/web/news lookups right away instead of waiting for it to pick a connector first. Test: answer ready in 2.6 s instead of 4.6 s.
+- More like Claude: new writing rules. Answer first, no filler, short paragraphs, bold only the key thing, 3 options for captions/ideas, an honest best guess when unsure, at most one question. Same 6 test questions: 463 words before, 295 after, with the same info.
+- Fix: numbered steps with blank lines between them now count 1, 2, 3 (they used to all show "1.").
+- Tests: new wolfram.js. All 19 tests pass, 0 failures.
+
+## Agent / Bridge roadmap
+Goal: OMEGA can use Kevin's PC, run code, browse and look at pages, always asking first (Allow once / Always allow / Deny, plus "Are you sure?" for risky things).
+- [ ] 1. Permission cards + agent loop in OMEGA (plan → tool → look → next step, steps shown like Claude). NEXT.
+- [ ] 2. Browse plug-in that reads pages for real and describes page images (free vision model).
+- [ ] 3. bridge/ helper for Windows (OMEGA Bridge, local MCP server, pairing secret, folder allow-list, action log) with read-only tools: list/read files, screenshot.
+- [ ] 4. Run code + write files, with permission cards and double confirm.
+- [ ] 5. Browser control (Playwright): open, click, type.
+Every step gets mocked tests (fake bridge server) before it ships. Never auto-approve anything.
+
 ## Nov 30, 2026, 5:45 AM (LA) – 3.14.0
 - New free connector: 🏈 Sports Live. Injury reports ("any injuries on the Rams?"), betting odds and spreads ("what's the spread for the Lakers game"), and the latest league news (NFL, NBA, MLB, NHL, soccer, college, UFC). Shows a clean list.
 - 6 new free plug-ins, already switched on: 🍹 Drinks (cocktail recipes), ❓ Trivia (OMEGA quizzes you one question at a time), 🚀 Rocket launches (next SpaceX/NASA launches), 🏎️ Formula 1 (last race, next race, standings), 🚗 Car recalls ("2019 Honda Civic recalls", official US data), 🌅 Sunrise and sunset (plus golden hour).
