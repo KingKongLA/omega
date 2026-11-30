@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.11.2';
+const VERSION = '3.12.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -764,6 +764,17 @@ const CONNECTOR_CATALOG = [
   { name: 'Zapier', icon: '⚡', url: '', needsKey: 'Go to mcp.zapier.com, make your MCP server, copy its address and paste it in the address box', desc: 'Connect 8,000+ apps (Gmail, Sheets, Calendar…) through your Zapier account', manual: true },
 ];
 const connOf = c => CONNECTOR_CATALOG.find(x => x.name === c.name) || {};
+// readable cards for travel results, so the info shows right away even if the cloud brain is busy
+const jsonIn = t => { const i = String(t).search(/[[{]/); return i < 0 ? null : JSON.parse(String(t).slice(i)); };
+const niceTime = s => { const d = new Date(s); return isNaN(d) ? '' : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+CONNECTOR_CATALOG.find(c => c.name === 'Trivago').format = t => {
+  const o = jsonIn(t); const list = Array.isArray(o) ? o : o && (o.output || o.accommodations || o.results); if (!Array.isArray(list) || !list.length) return '';
+  return '🏨 Hotels (Trivago, live prices):\n' + list.slice(0, 8).map(h => { const d = (h.deals || []).slice().sort((a, b) => parseFloat(String(a.price_per_night).replace(/[^\d.]/g, '')) - parseFloat(String(b.price_per_night).replace(/[^\d.]/g, '')))[0]; return `• ${h.accommodation_name}${h.hotel_rating ? ` (${h.hotel_rating}★)` : ''}${h.review_rating ? `, rated ${h.review_rating}` : ''}${d ? ` — ${d.price_per_night}/night, ${d.price_per_stay} total on ${d.advertiser}` : ''}${h.distance ? ` · ${h.distance}` : ''}`; }).join('\n');
+};
+CONNECTOR_CATALOG.find(c => c.name === 'Kiwi.com').format = t => {
+  const o = jsonIn(t); const list = o && o.itineraries; if (!Array.isArray(list) || !list.length) return '';
+  return `✈️ Flights (Kiwi.com, live prices) ${o.query ? '— ' + o.query : ''}:\n` + list.slice(0, 6).map(f => { const g = f.outbound || {}; const air = [...new Set((g.segments || []).map(x => x.carrierName).filter(Boolean))].join(' + '); return `• ${f.priceFormatted || f.price} — ${(g.route || []).join(' → ')}, ${g.stops ? g.stops + ' stop' + (g.stops > 1 ? 's' : '') : 'nonstop'}${air ? ', ' + air : ''}${g.departureTime ? `, ${niceTime(g.departureTime)} → ${niceTime(g.arrivalTime)}` : ''}${f.bookingUrl ? ` · book: ${f.bookingUrl}` : ''}`; }).join('\n');
+};
 // ---- connectors: talk to MCP servers over the internet (JSON-RPC) ----
 let mcpId = 0; const mcpSid = {};
 async function mcpRPC(c, method, params, notify) {
@@ -832,7 +843,7 @@ function catalogTools(text, qtext) {
 async function routedTools(text, qtext, ui) {
   const P = plugSettings(), cands = [];
   for (const p of P.custom) cands.push({ id: 'p:' + p.id, label: p.name, line: `${p.name}: ${p.desc || 'no description'} | args {"q":"search words"}`, run: a => runCustom(p, a.q || cleanQuery(qtext)) });
-  for (const c of P.conn.filter(c => !c.web)) for (const t of (c.tools || []).filter(t => !(connOf(c).hide && connOf(c).hide.test(t.name)))) cands.push({ id: `c:${c.id}:${t.name}`, label: `${c.name} (${t.name})`, when: connOf(c).when, line: `${c.name} → ${t.name}: ${t.description} | ${JSON.stringify(shortSchema(t.schema))}`, run: async a0 => { const a = Object.assign({}, connOf(c).defaults || {}, a0); return ({ label: c.name, text: `${c.name.toUpperCase()} CONNECTOR, tool ${t.name}:\n` + clip(await mcpCall(c, t.name, a), connOf(c).max || 6000), sources: [{ title: c.name, url: c.url.replace(/\/mcp\/?$/, '') }] }); } });
+  for (const c of P.conn.filter(c => !c.web)) for (const t of (c.tools || []).filter(t => !(connOf(c).hide && connOf(c).hide.test(t.name)))) cands.push({ id: `c:${c.id}:${t.name}`, label: `${c.name} (${t.name})`, when: connOf(c).when, line: `${c.name} → ${t.name}: ${t.description} | ${JSON.stringify(shortSchema(t.schema))}`, run: async a0 => { const a = Object.assign({}, connOf(c).defaults || {}, a0); const raw = await mcpCall(c, t.name, a); let plain = ''; try { plain = connOf(c).format ? connOf(c).format(raw) : ''; } catch (_) { } return ({ label: c.name, text: `${c.name.toUpperCase()} CONNECTOR, tool ${t.name}:\n` + clip(raw, connOf(c).max || 6000), plain: plain || undefined, sources: [{ title: c.name, url: c.url.replace(/\/mcp\/?$/, '') }] }); } });
   if (!cands.length) return [];
   // only ask the brain when the message actually sounds like one of these tools (fast: most messages skip this)
   const words = new Set((text.toLowerCase().match(/[a-z0-9][a-z0-9_-]{2,}/g) || []).filter(w => !PAST_STOP.has(w) && !STOPW.has(w)));
@@ -849,11 +860,16 @@ async function routedTools(text, qtext, ui) {
   const sys = 'You decide which of the user\'s tools (if any) would really help answer their latest message. Only pick a tool when it clearly fits; most messages need none. Fill in the args from the message. ' + `Today is ${new Date().toLocaleDateString('en-CA')} (${new Date().toLocaleDateString('en-US', { weekday: 'long' })}); turn words like "next weekend" or "in December" into real future dates in the format each tool asks for.${profile.city ? ` The user lives in ${profile.city} (use it when they don't say where they leave from).` : ''}` + '\nTools (id | what it does | args):\n' + offer.map((c, i) => `${i + 1}. ${c.id} | ${c.line}`).join('\n') + (strong.length ? `\nThis message clearly asks for: ${strong.join(', ')}. Call it, filling missing details with sensible defaults (1 adult, the dates they gave, their home city) instead of skipping it.` : '') + '\nReply with JSON only: {"calls":[{"id":"...","args":{}}]} with at most 2 calls, or {"calls":[]}';
   const prev = prevUserText();
   const o = { maxTokens: 300, temperature: 0, bg: true, onText: () => { } };
-  let out = ''; const cands0 = cands;
-  try { out = await Promise.race([cloudChat([{ role: 'system', content: sys }, { role: 'user', content: (prev ? `(Earlier: ${clip(prev, 200)})\n` : '') + clip(text, 1200) }], o), sleep(30000).then(() => '')]); } catch (_) { return []; }
-  const j = thinkStrip(out || '').match(/\{[\s\S]*\}/); if (!j) return [];
-  let r; try { r = JSON.parse(j[0]); } catch (_) { return []; }
-  return (Array.isArray(r.calls) ? r.calls : []).slice(0, 2).map(x => { const c = cands.find(c => c.id === x.id); return c ? [c.id, () => c.run(x.args && typeof x.args === 'object' ? x.args : {}), `🧩 Using ${c.label}`] : null; }).filter(Boolean);
+  const ask1 = async () => { // one try: the calls the brain picked ([] = it picked none, null = it was busy or broken)
+    let out = '';
+    try { out = await Promise.race([cloudChat([{ role: 'system', content: sys }, { role: 'user', content: (prev ? `(Earlier: ${clip(prev, 200)})\n` : '') + clip(text, 1200) }], o), sleep(30000).then(() => '')]); } catch (_) { return null; }
+    const j = thinkStrip(out || '').match(/\{[\s\S]*\}/); if (!j) return null;
+    let r; try { r = JSON.parse(j[0]); } catch (_) { return null; }
+    return (Array.isArray(r.calls) ? r.calls : []).filter(x => x && cands.some(c => c.id === x.id)).slice(0, 2);
+  };
+  let picked = await ask1();
+  for (let i = 0; !picked && strong.length && i < 2 && !stopFlag; i++) { if (ui) step(ui, '🧩 Asking again (the free brain was busy)'); await sleep(2500 + i * 2500); cloudCoolUntil = 0; picked = await ask1(); } // you clearly asked for it: don't give up after one busy answer
+  return (picked || []).map(x => { const c = cands.find(c => c.id === x.id); return [c.id, () => c.run(x.args && typeof x.args === 'object' ? x.args : {}), `🧩 Using ${c.label}`]; });
 }
 // ---- the Plug-ins screen ----
 function renderPlugins() {
@@ -2059,9 +2075,14 @@ async function send(opts = {}) {
         if (stopFlag) { turn.text = turn.text || '(stopped)'; render(ui.ans, turn.text); return; }
         // no phone brain downloaded yet: wait a moment and ask the free cloud again instead of giving up
         if (!engine && !loading && !(await isCached(modelOf(settings.model)).catch(() => false))) {
-          ui.work.hidden = false; ui.wt.textContent = '☁️ The free cloud brain is busy. Trying again in a few seconds…';
-          await sleep(12000); cloudCoolUntil = 0;
-          if (!stopFlag) { try { await answerInCloud(text, live, att, ui, turn); return; } catch (e2) { if (stopFlag) { turn.text = '(stopped)'; render(ui.ans, turn.text); return; } } }
+          // keep trying by itself (Kevin never wants to ask twice); each try sends a bit less so a "too big" request fits
+          for (let i = 1; i <= 3 && !stopFlag; i++) {
+            ui.work.hidden = false; ui.wt.textContent = `☁️ The free cloud brain is busy. Still trying for you (${i}/3)…`;
+            await sleep(4000 * i); cloudCoolUntil = 0;
+            if (stopFlag) break;
+            try { await answerInCloud(text, live ? clip(live, [9000, 6000, 3500][i - 1]) : live, att, ui, turn); return; } catch (e2) { }
+          }
+          if (stopFlag) { turn.text = turn.text || '(stopped)'; render(ui.ans, turn.text); return; }
         }
         ui.work.hidden = false; ui.wt.textContent = `Cloud brain unavailable (${clip(e.message, 60)}), using the phone brain`;
       }
@@ -2072,9 +2093,9 @@ async function send(opts = {}) {
         if (loading) { ui.work.hidden = false; ui.wt.textContent = 'Waking up OMEGA…'; await loading; }
         else if (crashBlocked) throw Object.assign(new Error("OMEGA's brain crashed twice from low memory. Go to the home screen (✎ New chat) and tap Try again."), { setup: true });
         else if ((await pickSavedBrain(), !crashBlocked && await isCached(modelOf(settings.model)))) { ui.work.hidden = false; ui.wt.textContent = 'Waking up OMEGA…'; await loadBrain(settings.model, p => { ui.wt.textContent = `Waking up OMEGA… ${Math.round((p.progress || 0) * 100)}%`; }); }
-        else throw Object.assign(new Error(cloudOn() && navigator.onLine !== false ? "The free cloud brain is busy right now, and the phone brain isn't downloaded yet. Try again in a minute, or download the phone brain so OMEGA always works, even offline." : 'OMEGA needs its brain first. Tap "Download OMEGA\'s brain" on the home screen.'), { setup: true });
+        else throw Object.assign(new Error(cloudOn() && navigator.onLine !== false ? "The free cloud brain stayed busy after several tries, and the phone brain isn't downloaded yet. Download the phone brain so OMEGA always answers, even when the cloud is busy or you're offline." : 'OMEGA needs its brain first. Tap "Download OMEGA\'s brain" on the home screen.'), { setup: true });
       } catch (e) {
-        if (liveShown) { turn.text = fallback(e.setup ? "My brain isn't downloaded yet, so I can't chat, but I can still look things up." : "My brain couldn't start just now."); render(ui.ans, turn.text); return; }
+        if (liveShown) { turn.text = fallback(e.setup ? "The free cloud brain is busy, so here's exactly what I found:" : "My brain couldn't start just now, so here's exactly what I found:"); render(ui.ans, turn.text); return; }
         throw e;
       }
     }

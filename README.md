@@ -31,4 +31,4 @@ Your own AI that runs **on your phone**, in the browser. No server, no account, 
 Open the site in **Safari on iOS 26+** (or Chrome/Edge on a computer), tap **Download OMEGA's brain**, then chat. Tap Share → **Add to Home Screen** to use it like an app and keep the brain saved.
 
 ## Files
-`index.html` page · `style.css` look · `app.js` everything else · `games.js` built-in games · `play.html` shareable game links · `worker.js` fast-mode brain worker · `sw.js` offline support and multi-core mode · `evals/quiz.json` fixed test questions for comparing brains.
+`UPDATES.md` history of changes and Kevin's rules · `index.html` page · `style.css` look · `app.js` everything else · `games.js` built-in games · `play.html` shareable game links · `worker.js` fast-mode brain worker · `sw.js` offline support and multi-core mode · `evals/quiz.json` fixed test questions for comparing brains.
