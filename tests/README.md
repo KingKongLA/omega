@@ -7,13 +7,13 @@ cd tests && npm install
 cd .. && python3 -m http.server 8766 &      # serve the site from the repo root
 cd tests
 node site_test.js http://localhost:8766/index.html   # main test: must say FAILS: 0
-for t in route ui ui2 xss st3 vunit team mem follow keys3 conn2 plugtest travel shopevents sportsplug stop2; do node $t.js http://localhost:8766/index.html; done
+for t in route ui ui2 xss st3 vunit team mem follow keys3 conn2 plugtest travel shopevents sportsplug cloud stop2; do node $t.js http://localhost:8766/index.html; done
 ```
 
 - Run them one at a time (ui.js and stop2.js share one Chrome profile).
 - Set `CHROME=/path/to/chrome` if Chrome isn't at /usr/bin/google-chrome.
 - Every test should end with `errors none` (or PASS / SAFE / n/n).
-- `cloud.js` expects photos to go to an OpenRouter key; OpenRouter's free models are text only,
-  so its photo check is expected to fail.
+- `ui.js` and `cloud.js` use a mocked cloud brain too, so every test can pass on a test computer.
+- If `ui.js` or `stop2.js` hangs at the start, delete `/tmp/chrome-profile-omega` (a leftover Chrome profile) and run it again.
 - The free cloud AI (Pollinations) refuses requests from localhost; test live behaviour on
   https://kingkongla.github.io/omega/ after pushing.

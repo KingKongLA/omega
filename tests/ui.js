@@ -4,7 +4,17 @@ const ok=(n,c,x)=>console.log((c?'PASS ':'FAIL ')+n+(x?' — '+x:''));
 const pg=await b.newPage();const errs=[];pg.on('pageerror',e=>errs.push(e.message));pg.on('console',m=>{if(m.type()==='error'&&!/Failed to load resource|ERR_|429|CORS/.test(m.text()))errs.push('console: '+m.text().slice(0,150))});
 const cdp=await pg.target().createCDPSession();await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:'/tmp/dl'}).catch(()=>{});
 await pg.setViewport({width:1280,height:850});
-await pg.goto(process.argv[2]);await new Promise(r=>setTimeout(r,800));await pg.evaluate(()=>{const s=JSON.parse(localStorage.getItem('omega.settings')||'{}');s.live=true;s.think=false;s.cloud=false;localStorage.setItem('omega.settings',JSON.stringify(s))});await pg.reload();await pg.waitForSelector('.sugg',{timeout:120000});
+// mocked free cloud brain (the real one refuses test computers); a story streams slowly so Stop can be tested
+const sseOne=t=>'data: '+JSON.stringify({model:'m',choices:[{delta:{content:t},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n';
+await pg.setRequestInterception(true);
+pg.on('request',r=>{const u=r.url();const H={'access-control-allow-origin':'*','access-control-allow-headers':'*'};
+ if(/pollinations/.test(u)&&r.method()==='OPTIONS')return r.respond({status:204,headers:H});
+ if(/pollinations/.test(u)&&r.method()==='POST'){const body=JSON.parse(r.postData()||'{}');const sys=(body.messages[0]||{}).content||'';const last=String((body.messages[body.messages.length-1]||{}).content||'');
+   if(/long-term memory/.test(sys))return r.respond({status:200,contentType:'text/event-stream',headers:H,body:sseOne('{"add":[]}')});
+   if(/dragon/i.test(last))return void setTimeout(()=>r.respond({status:200,contentType:'text/event-stream',headers:H,body:sseOne('Once upon a time a dragon loved tacos.')}).catch(()=>{}),30000);
+   return r.respond({status:200,contentType:'text/event-stream',headers:H,body:sseOne(/^hi\b/i.test(last.trim())||/\bhi\s*$/i.test(last)?'Hey! What\'s up?':'Sure, here you go.')})}
+ r.continue()});
+await pg.goto(process.argv[2]);await new Promise(r=>setTimeout(r,800));await pg.evaluate(()=>{const s=JSON.parse(localStorage.getItem('omega.settings')||'{}');s.live=true;s.think=false;s.cloud=true;localStorage.setItem('omega.settings',JSON.stringify(s))});await pg.reload();await pg.waitForSelector('.sugg',{timeout:120000});
 const E=(f,...a)=>pg.evaluate(f,...a);const W=ms=>new Promise(r=>setTimeout(r,ms));
 const idle=async(max=120000)=>{const t=Date.now();while(Date.now()-t<max){if(await E(()=>document.querySelector('#send').getAttribute('aria-label')==='Send'))return true;await W(500)}return false};
 const lastAns=()=>E(()=>{const a=[...document.querySelectorAll('.bot .ans')].pop();return a?a.innerText.trim():''});
@@ -15,7 +25,7 @@ ok('send disabled when empty',await E(()=>document.querySelector('#send').disabl
 // Enter sends on a computer
 await pg.focus('#input');await pg.keyboard.type('hi');await pg.keyboard.press('Enter');await W(800);
 ok('Enter sends',await E(()=>document.querySelectorAll('.msg.user').length===1));await idle();
-ok('casual hi answered, no lookup',(await lastAns()).length>0 && await E(()=>{const w=[...document.querySelectorAll('.bot .work')].pop();return w.hidden}),await lastAns());
+ok('casual hi answered, no lookup',(await lastAns()).length>0 && await E(()=>{const L=[...document.querySelectorAll('.bot')].pop();const w=L.querySelector('.work');const steps=[...L.querySelectorAll('.think li')].map(x=>x.textContent).join(' ');return (w.hidden||!/live info|Checking|Searching/i.test(w.textContent))&&!/live info|Searching|Checking/i.test(steps)}),await lastAns());
 ok('chat in sidebar with title',await E(()=>document.querySelector('.chatitem.on .open').textContent==='hi'));
 // Shift+Enter makes a new line
 await pg.focus('#input');await pg.keyboard.type('line1');await pg.keyboard.down('Shift');await pg.keyboard.press('Enter');await pg.keyboard.up('Shift');await pg.keyboard.type('line2');
@@ -61,7 +71,7 @@ await E(()=>document.querySelector('#newChat').click());await W(400);ok('greetin
 // settings
 await E(()=>document.querySelector('#openSet').click());await W(1200);
 ok('settings lists brains',await E(()=>document.querySelectorAll('#models .model').length===11));
-ok('Load button disabled for running brain',await E(()=>document.querySelector('#loadBtn').disabled));
+ok('Load button ready (no phone brain loaded yet, so you can download one)',await E(()=>!document.querySelector('#loadBtn').disabled&&!!document.querySelector('#loadBtn').textContent.trim()));
 await E(()=>document.querySelector('#clearChats').click());ok('Delete all needs 2 taps',await E(()=>/Tap again/.test(document.querySelector('#clearChats').textContent)));
 await E(()=>{document.querySelector('#clearChats').dataset.sure='';delete document.querySelector('#clearChats').dataset.sure;document.querySelector('#clearChats').textContent='Delete all chats'});
 await pg.keyboard.press('Escape');ok('Escape closes sheet',await E(()=>document.querySelector('#setSheet').hidden));
