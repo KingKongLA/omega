@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.17.2';
+const VERSION = '3.18.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -1255,6 +1255,9 @@ const thoughtsOf = t => { const m = String(t).match(/<think>([\s\S]*?)(?:<\/thin
 const thinkOn = () => $('#thinkChip') && $('#thinkChip').getAttribute('aria-pressed') === 'true';
 // The thinking panel (like ChatGPT / Claude): while OMEGA works you see each step it takes and its thoughts streaming live;
 // when it's done it folds into "Thought for 8s", which you can tap to open again.
+// the status line and steps read like ChatGPT / Claude: plain words, no emoji in front
+const LEAD_EMOJI = /^(?:[\p{Extended_Pictographic}\u2713\u2714\u21AA\u2192][\uFE0F\u200D\p{Extended_Pictographic}]*\s*)+/u;
+const plainLead = s => String(s).replace(LEAD_EMOJI, '');
 function step(ui, txt) {
   if (!ui || !ui.think) return;
   ui.steps = ui.steps || []; if (!ui._t0) ui._t0 = Date.now();
@@ -1270,14 +1273,14 @@ function showThoughts(ui, out, t0, done) {
   const secs = Math.max(1, Math.round((Date.now() - ui._t0) / 1000));
   if (finished && !ui.think.dataset.secs) ui.think.dataset.secs = secs;
   ui.think.hidden = false;
-  const stepsHtml = steps.length ? `<ul class="steps">${steps.map((s, i) => `<li class="${!finished && i === steps.length - 1 && !th ? 'now' : 'did'}">${esc(s)}</li>`).join('')}</ul>` : '';
+  const stepsHtml = steps.length ? `<ul class="steps">${steps.map((s, i) => `<li class="${!finished && i === steps.length - 1 && !th ? 'now' : 'did'}">${esc(plainLead(s))}</li>`).join('')}</ul>` : '';
   const label = th ? `Thought for ${ui.think.dataset.secs || secs}s` : `Worked for ${ui.think.dataset.secs || secs}s · ${steps.length} step${steps.length === 1 ? '' : 's'}`;
   if (finished) {
     const wasOpen = !!ui.think.querySelector('details[open]');
-    ui.think.innerHTML = `<details${wasOpen ? ' open' : ''}><summary>💡 ${label}</summary>${stepsHtml}<div class="tbody"></div></details>`;
+    ui.think.innerHTML = `<details${wasOpen ? ' open' : ''}><summary>${label}</summary>${stepsHtml}<div class="tbody"></div></details>`;
     const b = ui.think.querySelector('.tbody'); if (b) { b.textContent = th; b.hidden = !th; }
   } else {
-    if (!ui.think.querySelector('.tlive')) ui.think.innerHTML = `<div class="tlive"><div class="thead">💡 <span class="tl">Thinking</span><span class="dots"></span><span class="tsec"></span></div><div class="tsteps"></div><div class="tstream" hidden></div></div>`;
+    if (!ui.think.querySelector('.tlive')) ui.think.innerHTML = `<div class="tlive"><div class="thead"><span class="tl">Thinking</span><span class="dots"></span><span class="tsec"></span></div><div class="tsteps"></div><div class="tstream" hidden></div></div>`;
     ui.think.querySelector('.tsteps').innerHTML = stepsHtml;
     ui.think.querySelector('.tsec').textContent = ' ' + secs + 's';
     const s = ui.think.querySelector('.tstream');
@@ -1429,6 +1432,7 @@ async function refreshWelcome() {
     if (crashBlocked && !loading) setup = `<div class="setup"><h2>OMEGA's brain crashed twice</h2><p>Your ${DEVICE} ran out of memory while ${esc(m.name)} was running. Close other apps and tabs, then try again${lighter ? `, or switch to ${esc(lighter.name)} (smaller, about ${sizeText(lighter.sizeMB)} download)` : ''}.</p><button class="btn pri" id="crashRetry">Try again</button>${lighter ? ` <button class="btn" id="crashLighter">Use ${esc(lighter.name)}</button>` : ''}<div class="bar" id="setupBarWrap" hidden><div class="fill" id="setupBar"></div></div><p class="hint" id="setupText" style="margin-top:8px"></p></div>`;
     else if (!wasmCheck()) setup = `<div class="setup"><h2>This browser can't run OMEGA's brain</h2><p>Use Safari on iPhone or Chrome on a computer. Live info still works: ask about weather, news or the time.</p></div>`;
     else if (cached || loading) { setup = `<div class="setup"><h2>Waking up OMEGA…</h2><p>Loading ${esc(m.name)} from this device. This takes a few seconds.</p><div class="bar" id="setupBarWrap"><div class="fill" id="setupBar"></div></div><p class="hint" id="setupText" style="margin-top:8px"></p></div>`; if (!loading) loadBrain(m.key, setupProgress).catch(e => showSetupError(e)); }
+    else if (cloudOn()) setup = `<div class="setup mini"><p>Works offline too: download OMEGA's phone brain once (${sizeText(m.sizeMB)}, use Wi-Fi).</p><button class="btn" id="setupGo">Download</button><div class="bar" id="setupBarWrap" hidden><div class="fill" id="setupBar"></div></div><p class="hint" id="setupText"></p></div>`;
     else setup = `<div class="setup"><h2>One-time setup</h2>${settings.auto && deviceCache ? `<p style="margin-bottom:6px"><b>Picked for your ${esc(kindWord(deviceCache.kind))}:</b> ${esc(m.name)}. ${esc(deviceCache.why)}</p>` : ''}${cloudOn() ? `<p style="margin-bottom:6px"><b>You can chat right now</b> with the free cloud brain. Download the phone brain too, so OMEGA also works offline and keeps your chats on this phone.</p>` : ''}<p>OMEGA's brain (${esc(m.name)}) downloads to this device once, then runs offline. It's about ${sizeText(m.sizeMB)}, so use Wi-Fi and keep this page open while it downloads.</p><button class="btn pri" id="setupGo">Download OMEGA's brain</button><div class="bar" id="setupBarWrap" hidden><div class="fill" id="setupBar"></div></div><p class="hint" id="setupText" style="margin-top:8px"></p></div>`;
   }
   let upgrade = '';
@@ -1438,7 +1442,7 @@ async function refreshWelcome() {
     if ((RANK[d.rec] || 0) > (RANK[loadedKey] || 0) && settings.skipRec !== d.rec) upgrade = `<div class="setup" style="margin-bottom:14px"><p style="margin:0 0 10px"><b>Your ${esc(kindWord(d.kind))} can run a smarter brain:</b> ${esc(r.name)} (${saved ? `already saved on this ${DEVICE}, switches in seconds` : 'about ' + sizeText(r.sizeMB)}). ${esc(d.why)}</p><button class="btn pri" id="recGo">${saved ? 'Switch' : 'Get'} ${esc(r.name)}</button> <button class="btn" id="recSkip">Not now</button><div class="bar" id="recBarWrap" hidden><div class="fill" id="recBar"></div></div><p class="hint" id="recText" style="margin-top:8px"></p></div>`;
   }
   if (chat) return;
-  col.innerHTML = `${crashNote ? `<div class="err" style="max-width:520px;margin:8px auto">${esc(crashNote)}</div>` : ''}<div class="welcome"><h1><span class="mark">Ω</span>${esc(greet())}${first}</h1>${engine || cloudOn() ? '' : `<p>Your own AI, running on your ${DEVICE}.</p>`}${engine && IS_IOS && !STANDALONE ? `<div class="setup" style="margin-bottom:14px"><p style="margin:0"><b>Tip:</b> tap Share → <b>Add to Home Screen</b>. Safari can clear saved website data after 7 days without a visit, but not for Home Screen apps. (The Home Screen app downloads the brain once more the first time you open it.)</p></div>` : ''}${setup}${upgrade}${engine || cloudOn() ? `<div class="sugg">${SUGG.map((s, i) => `<button data-s="${i}">${esc(s[0])}</button>`).join('')}</div>` : ''}</div>`;
+  col.innerHTML = `${crashNote ? `<div class="err" style="max-width:520px;margin:8px auto">${esc(crashNote)}</div>` : ''}<div class="welcome"><h1>${esc(greet())}${first}</h1>${engine || cloudOn() ? '' : `<p>Your own AI, running on your ${DEVICE}.</p>`}${engine && IS_IOS && !STANDALONE ? `<div class="setup" style="margin-bottom:14px"><p style="margin:0"><b>Tip:</b> tap Share → <b>Add to Home Screen</b>. Safari can clear saved website data after 7 days without a visit, but not for Home Screen apps. (The Home Screen app downloads the brain once more the first time you open it.)</p></div>` : ''}${/setup mini/.test(setup) ? '' : setup}${upgrade}${engine || cloudOn() ? `<div class="sugg">${SUGG.map((s, i) => `<button data-s="${i}">${esc(s[0])}</button>`).join('')}</div>` : ''}${/setup mini/.test(setup) ? setup : ''}</div>`;
   col.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { inp.value = SUGG[+b.dataset.s][1]; grow(); inp.focus(); });
   const cr = $('#crashRetry'), cl = $('#crashLighter');
   if (cr) cr.onclick = () => { crashBlocked = false; store.set('crashes', null); refreshWelcome(); };
@@ -1469,7 +1473,7 @@ function showSetupError(e) {
 }
 function addUser(text, att) {
   const d = document.createElement('div'); d.className = 'msg user';
-  d.innerHTML = '<div class="uwrap"><div class="bubble"></div><button class="edit" aria-label="Edit message" title="Edit">✎ Edit</button></div>';
+  d.innerHTML = '<div class="uwrap"><div class="bubble"></div><button class="edit" aria-label="Edit message" title="Edit"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button></div>';
   const bub = d.querySelector('.bubble');
   if (att && att.files) for (const f of att.files) {
     const a = document.createElement('div'); a.className = 'attchip';
@@ -2158,8 +2162,9 @@ function speak(text, btn) {
 }
 function addBot() {
   const d = document.createElement('div'); d.className = 'msg bot';
-  d.innerHTML = '<div class="body"><div class="work" hidden><span class="spin"></span><span class="wt"></span></div><div class="live" hidden></div><div class="think" hidden></div><div class="md ans"><span class="typing"><i></i><i></i><i></i></span></div><div class="srcs"></div><div class="acts" hidden></div></div>';
+  d.innerHTML = '<div class="body"><div class="work" hidden><span class="spin"></span><span class="wt"></span></div><div class="think" hidden></div><div class="live" hidden></div><div class="md ans"><span class="typing"><i></i><i></i><i></i></span></div><div class="srcs"></div><div class="acts" hidden></div></div>';
   col.appendChild(d);
+  new MutationObserver(() => { const w = d.querySelector('.wt'); const t = w.textContent, c = plainLead(t); if (c !== t) w.textContent = c; }).observe(d.querySelector('.wt'), { childList: true, characterData: true, subtree: true });
   const ui = { el: d, think: d.querySelector('.think'), work: d.querySelector('.work'), wt: d.querySelector('.wt'), live: d.querySelector('.live'), ans: d.querySelector('.ans'), srcs: d.querySelector('.srcs'), acts: d.querySelector('.acts') };
   d._ui = ui; return ui;
 }
@@ -2187,7 +2192,7 @@ function staticTurns() {
   let lastQ = '';
   for (const t of chat.turns) {
     if (t.role === 'user') { addUser(t.text, t.att); lastQ = t.text; }
-    else { const ui = addBot(); if (t.live) { ui.live.textContent = t.live; ui.live.hidden = false; } if (t.think || (t.steps && t.steps.length)) { ui.think.dataset.secs = '…'; ui.steps = t.steps || []; showThoughts(ui, t.think ? '<think>' + t.think + '</think>' : null, Date.now(), true); ui.think.querySelector('summary').textContent = t.think ? '💡 Show thinking' : `💡 Show the ${ui.steps.length} step${ui.steps.length === 1 ? '' : 's'}`; } render(ui.ans, t.text); showSources(ui, t.sources); showActs(ui, t, lastQ); }
+    else { const ui = addBot(); if (t.live) { ui.live.textContent = t.live; ui.live.hidden = false; } if (t.think || (t.steps && t.steps.length)) { ui.think.dataset.secs = '…'; ui.steps = t.steps || []; showThoughts(ui, t.think ? '<think>' + t.think + '</think>' : null, Date.now(), true); ui.think.querySelector('summary').textContent = t.think ? 'Show thinking' : `Show the ${ui.steps.length} step${ui.steps.length === 1 ? '' : 's'}`; } render(ui.ans, t.text); showSources(ui, t.sources); showActs(ui, t, lastQ); }
   }
 }
 
@@ -2460,7 +2465,7 @@ async function send(opts = {}) {
   } finally {
     if (turn.text && !stopFlag && lastHtml(turn.text) && settings.selfTest !== false && !window.__omegaNoSelfTest) { try { await testAndFix(ui, turn); } catch (e) { } }
     pastNote = '';
-    if (turn.text && turn.memo) { const mm = document.createElement('div'); mm.className = 'hint memo'; mm.textContent = '🧠 Memory updated: ' + turn.memo.join(' · '); ui.ans.after(mm); }
+    if (turn.text && turn.memo) { const mm = document.createElement('div'); mm.className = 'hint memo'; mm.textContent = 'Memory updated: ' + turn.memo.join(' · '); ui.ans.after(mm); }
     if (turn.text) { chat.turns.push(turn); showSources(ui, turn.sources); showActs(ui, turn, text); if (spoken && !stopFlag && settings.voiceReply !== false) { const rb = ui.acts.querySelector('[data-a=read]'); if (rb) speak(turn.text, rb); } }
     else chat.turns.pop();
     if ((ui.steps && ui.steps.length) || ui._th) { showThoughts(ui, null, ui._t0, true); if (ui.steps && ui.steps.length) turn.steps = ui.steps.slice(0, 30); }
@@ -2495,7 +2500,7 @@ Reply with JSON only: {"add":[],"update":[{"old":"","new":""}],"forget":[]}`;
   if (!changed.length) return;
   facts = facts.slice(-150); store.set('facts', facts); renderFacts();
   turn.memo = (turn.memo || []).concat(changed); saveChats();
-  if (ui && ui.ans && ui.ans.isConnected) { const old = ui.ans.parentNode && ui.ans.parentNode.querySelector('.memo'); if (old) old.remove(); const mm = document.createElement('div'); mm.className = 'hint memo'; mm.textContent = '🧠 Memory updated: ' + turn.memo.join(' · '); ui.ans.after(mm); }
+  if (ui && ui.ans && ui.ans.isConnected) { const old = ui.ans.parentNode && ui.ans.parentNode.querySelector('.memo'); if (old) old.remove(); const mm = document.createElement('div'); mm.className = 'hint memo'; mm.textContent = 'Memory updated: ' + turn.memo.join(' · '); ui.ans.after(mm); }
 }
 
 // ---------------- chats ----------------

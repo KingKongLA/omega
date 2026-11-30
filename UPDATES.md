@@ -3,7 +3,17 @@
 ## Kevin's rules (every update must keep these)
 - **Never make Kevin ask twice.** OMEGA goes straight to the info he asks for. No "busy, try again" messages: when the free cloud brain or a connector is busy, OMEGA keeps trying by itself, and if it still can't, it shows the real info it found as a clean card (never raw data).
 - Everything stays free ($0), works on his iPhone (Safari), and no keys ever go in this repo.
-- **Look and feel like ChatGPT / Claude, not "AI-made".** Clean and plain: no emoji on buttons (simple line icons), no big logo tiles or heavy cards, quiet colors, one accent used sparingly. Every new screen must match this.
+- **Look and feel like ChatGPT / Apple, not "AI-made".** Apple system font, neutral greys, iOS blue, iOS bottom sheets, no emoji in status lines. Clean and plain: no emoji on buttons (simple line icons), no big logo tiles or heavy cards, quiet colors, one accent used sparingly. Every new screen must match this.
+
+## Nov 30, 2026, 1:12 PM (LA) – 3.18.0
+- New look, much closer to the ChatGPT iPhone app and Apple's own apps (Kevin said it still looked AI-made).
+- Apple's font everywhere (no more fancy serif greeting, no Ω logo). Plain grey and white (black in dark mode), with Apple blue for links and buttons.
+- Home screen: just "Good afternoon" and suggestion buttons. The big "One-time setup" box is now one small line ("Works offline too… Download").
+- Message box: a soft grey pill like ChatGPT's, no outline or shadow.
+- Answers: no emoji in the steps, "Worked for 3s ›" in plain grey like ChatGPT, the "Answered by…" line hides when the answer is done, live info sits in a soft grey card.
+- Settings slide up from the bottom like an iPhone sheet, with a blue "Done" button, grouped lists and real iPhone on/off switches.
+- Disclaimer now says "OMEGA can make mistakes. Check important info."
+- Tests: new look.js. All 21 tests pass, 0 failures.
 
 ## Nov 30, 2026, 12:25 PM (LA) – 3.17.0 to 3.17.2
 - New: **Agent mode**. Start a message with "agent:" (or say "go to nytimes.com and tell me the top story"). OMEGA makes a plan, uses its tools one step at a time and shows every step, like Claude.

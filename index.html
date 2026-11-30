@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=56">
+<link rel="stylesheet" href="style.css?v=57">
 </head>
 <body>
 <div class="app" id="app">
@@ -54,7 +54,7 @@
           <button class="send" id="send" aria-label="Send" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
         </div>
       </div>
-      <div class="disc">Free forever. OMEGA can make mistakes.</div>
+      <div class="disc">OMEGA can make mistakes. Check important info.</div>
     </div>
   </main>
 </div>
@@ -62,7 +62,7 @@
 <div class="veil" id="veil" hidden></div>
 
 <div class="sheet" id="setSheet" hidden role="dialog" aria-label="Brain and settings">
-  <div class="hd"><h2>Brain and settings</h2><button class="iconbtn" data-close aria-label="Close">✕</button></div>
+  <div class="hd"><h2>Brain and settings</h2><button class="iconbtn" data-close aria-label="Close">Done</button></div>
   <p class="hint">OMEGA's brain is an open-source AI model that downloads once and then runs on this device. Processor brains work on any phone; fast-mode brains use a computer's graphics chip. Nothing you say leaves your device except live-info lookups.</p>
   <h3>Your device</h3>
   <div id="devInfo" class="hint" style="line-height:1.6">Checking this device…</div>
@@ -97,7 +97,7 @@
 </div>
 
 <div class="sheet" id="memSheet" hidden role="dialog" aria-label="Memory and learning">
-  <div class="hd"><h2>Memory and learning</h2><button class="iconbtn" data-close aria-label="Close">✕</button></div>
+  <div class="hd"><h2>Memory and learning</h2><button class="iconbtn" data-close aria-label="Close">Done</button></div>
   <p class="hint">Saved on this device only. OMEGA reads this before every answer.</p>
   <label class="field" for="pName">Your name</label><input type="text" id="pName">
   <label class="field" for="pCity">Your city (for weather and local stuff)</label><input type="text" id="pCity">
@@ -119,7 +119,7 @@
 </div>
 
 <div class="sheet" id="plugSheet" hidden role="dialog" aria-label="Plug-ins and connectors">
-  <div class="hd"><h2>Plug-ins & connectors</h2><button class="iconbtn" data-close aria-label="Close">✕</button></div>
+  <div class="hd"><h2>Plug-ins & connectors</h2><button class="iconbtn" data-close aria-label="Close">Done</button></div>
   <p class="hint">Plug-ins give OMEGA new skills. Add one and just ask normally: OMEGA uses it when your message fits, and the thinking box shows "🧩 Using …". Math, unit conversions, tips and discounts are built in and instant.</p>
   <h3>Add plug-ins (free, no key)</h3>
   <div id="plugCatalog" class="pluglist"></div>
@@ -148,13 +148,13 @@
   <div id="plugBuiltin" class="pluglist"></div>
 </div>
 <div class="sheet" id="fbSheet" hidden role="dialog" aria-label="Teach OMEGA">
-  <div class="hd"><h2>Teach OMEGA</h2><button class="iconbtn" data-close aria-label="Close">✕</button></div>
+  <div class="hd"><h2>Teach OMEGA</h2><button class="iconbtn" data-close aria-label="Close">Done</button></div>
   <p class="hint">What should OMEGA have said, or what was wrong? It will remember this.</p>
   <textarea id="fbText" style="min-height:120px"></textarea>
   <div class="row"><button class="btn pri" id="fbSave">Save lesson</button></div>
 </div>
 
-<script src="video.js?v=56" defer></script>
-<script type="module" src="app.js?v=56"></script>
+<script src="video.js?v=57" defer></script>
+<script type="module" src="app.js?v=57"></script>
 </body>
 </html>
