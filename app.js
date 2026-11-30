@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.15.0';
+const VERSION = '3.15.1';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -819,7 +819,7 @@ const PLUGINS = [
       const card = '🧮 Wolfram|Alpha' + (main.length ? ':\n' + main.map(([h, v]) => `• ${h}: ${clip(v.split('\n').filter(Boolean).slice(0, 3).join('; '), 220)}`).join('\n') : '');
       const link = (raw.match(/url='([^']+)'/) || [])[1] ? raw.match(/url='([^']+)'/)[1].replace(/\\\//g, '/') : 'https://www.wolframalpha.com/input?i=' + encodeURIComponent(q);
       return { label: 'Wolfram|Alpha', text: 'WOLFRAM|ALPHA (exact computed answer, trust these numbers):\n' + clip(body, 2500), plain: main.length ? card : undefined, sources: [{ title: 'Wolfram|Alpha: ' + clip(q, 60), url: link }] }; } },
-  { id: 'predict', icon: '🔮', name: 'Predictions', desc: 'What the crowd thinks will happen: live odds from prediction markets (Manifold) on news, tech, games, sports and more', when: /\b(prediction markets?|manifold|polymarket|what are the (odds|chances) (that|of)|(odds|chances?) (that|of) (?!rain|snow)|how likely is (it )?(that )?|what do (people|bettors|markets) (think|predict)|will .{3,60} (happen|come out|be delayed|get delayed|win the|release)( in| before| by|\?|$))/i,
+  { id: 'predict', icon: '🔮', name: 'Predictions', desc: 'What the crowd thinks will happen: live odds from prediction markets (Manifold) on news, tech, games, sports and more', when: /\b(prediction markets?|manifold|polymarket|(what are|what'?s|whats) the (odds|chances)\b(?! of (rain|snow|showers))|(odds|chances?) (that|of) (?!rain|snow)|how likely is (it )?(that )?|what do (people|bettors|markets) (think|predict)|will .{3,60} (happen|come out|be delayed|get delayed|win the|release)( in| before| by|\?|$))/i,
     run: async t => { const term = clip(cleanQuery(t).replace(/\b(prediction markets?|manifold|polymarket|what are the|odds|chances?|that|of|how likely is it|how likely is|what do|people|bettors|markets|think|predict|will|happen|the|is|it|a|an)\b/gi, ' ').replace(/[?!.]/g, ' ').replace(/\s+/g, ' ').trim(), 60);
       if (!term) throw new Error('no topic');
       const raw = await mcpDirect('https://api.manifold.markets/v0/mcp', 'search-markets', { term, limit: 10 }, 15000);
@@ -968,7 +968,9 @@ function webConnectorTools(qtext) { // e.g. Exa: searched together with OMEGA's 
 }
 function catalogTools(text, qtext) {
   const P = plugSettings();
-  return PLUGINS.filter(p => P.on.includes(p.id) && (p.when.test(text) || p.when.test(qtext))).map(p => { const use = p.when.test(text) ? text : qtext; return ['plug:' + p.id, () => p.run(use), `${p.icon} Using ${p.name}`]; });
+  const on = PLUGINS.filter(p => P.on.includes(p.id)), direct = on.filter(p => p.when.test(text));
+  const list = direct.length ? direct : on.filter(p => p.when.test(qtext)); // a plug-in that fits what you typed wins over one that only fits the rewritten follow-up
+  return list.map(p => { const use = p.when.test(text) ? text : qtext; return ['plug:' + p.id, () => p.run(use), `${p.icon} Using ${p.name}`]; });
 }
 async function routedTools(text, qtext, ui) {
   const P = plugSettings(), cands = [];

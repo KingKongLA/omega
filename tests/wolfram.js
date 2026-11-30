@@ -55,7 +55,9 @@ a=await ask('how many calories in a big mac');check('calories question uses Wolf
 a=await ask('write code to solve a sudoku');check('a coding ask does not use Wolfram',wolf.length===2,wolf.length);
 a=await ask('hey whats up');check('small talk does not use Wolfram or Predictions',wolf.length===2&&mani.length===0);
 // Predictions
-a=await ask('what are the odds that gta 6 gets delayed again');
+await ask('how many calories in a big mac');const w0=wolf.length;
+a=await ask('what are the odds gta 6 gets delayed again');
+check('odds question right after a Wolfram one does not reuse Wolfram',wolf.length===w0,wolf.length-w0);
 check('odds question goes to Manifold with the topic',mani.length===1&&/gta 6/i.test(mani[0].arguments.term),JSON.stringify(mani));
 c=await card();check('Predictions card shows open markets only',/🔮/.test(c)&&/12% chance/.test(c)&&!/Old resolved/.test(c),c);
 check('the brain is told the % is a crowd guess, not a fact',/not a fact/.test(a.p));
