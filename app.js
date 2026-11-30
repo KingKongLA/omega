@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.11.0';
+const VERSION = '3.11.1';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -759,8 +759,8 @@ const CONNECTOR_CATALOG = [
   { name: 'Cloudflare Docs', icon: '☁️', url: 'https://docs.mcp.cloudflare.com/mcp', desc: 'Help with Cloudflare websites and hosting' },
   { name: 'Firecrawl', icon: '🔥', url: 'https://mcp.firecrawl.dev/mcp', keyUrl: 'https://mcp.firecrawl.dev/v2/mcp', keyNote: 'Free a few times a day; for more, paste your Firecrawl key (firecrawl.dev)', desc: 'Reads and searches websites, even tricky pages' },
   { name: 'Tavily', icon: '🧭', url: 'https://mcp.tavily.com/mcp/?tavilyApiKey={key}', needsKey: 'Paste your free Tavily key (tavily.com → API keys)', desc: 'Search made for AI: news, research and facts with sources' },
-  { name: 'Trivago', icon: '🏨', url: 'https://mcp.trivago.com/mcp', desc: 'Hotels: live prices from the big booking sites for any city and dates', when: /\b(hotels?|motels?|resorts?|hostels?|airbnb|places? to stay|where (should|can|to) (i|we) stay|accommodations?|lodging|book a room)\b/i, defaults: { country: 'US', currency: 'USD', language: 'EN_US' } },
-  { name: 'Kiwi.com', icon: '✈️', url: 'https://mcp.kiwi.com', desc: 'Flights: cheapest and fastest flights between any two cities, with booking links', when: /\b(flights?|fly(ing)? (to|from|out)|plane tickets?|airfare|air fare|cheap(est)? (tickets? )?to)\b/i, defaults: { currency: 'USD', locale: 'en' }, bare: true, hide: /feedback/i },
+  { name: 'Trivago', icon: '🏨', url: 'https://mcp.trivago.com/mcp', desc: 'Hotels: live prices from the big booking sites for any city and dates', when: /\b(hotels?|motels?|resorts?|hostels?|airbnb|places? to stay|where (should|can|to) (i|we) stay|accommodations?|lodging|book a room)\b/i, defaults: { country: 'US', currency: 'USD', language: 'EN_US' }, max: 14000 },
+  { name: 'Kiwi.com', icon: '✈️', url: 'https://mcp.kiwi.com', desc: 'Flights: cheapest and fastest flights between any two cities, with booking links', when: /\b(flights?|fly(ing)? (to|from|out)|plane tickets?|airfare|air fare|cheap(est)? (tickets? )?to)\b/i, defaults: { currency: 'USD', locale: 'en' }, bare: true, hide: /feedback/i, max: 10000 },
   { name: 'Zapier', icon: '⚡', url: '', needsKey: 'Go to mcp.zapier.com, make your MCP server, copy its address and paste it in the address box', desc: 'Connect 8,000+ apps (Gmail, Sheets, Calendar…) through your Zapier account', manual: true },
 ];
 const connOf = c => CONNECTOR_CATALOG.find(x => x.name === c.name) || {};
@@ -779,6 +779,7 @@ async function mcpRPC(c, method, params, notify) {
     const sid = r.headers.get('mcp-session-id'); if (sid) mcpSid[c.id] = sid;
     if (notify) return null;
     if (r.status === 401 || r.status === 403) throw new Error('this connector needs a key (paste a token)');
+    if (r.status >= 502 && r.status <= 504 && !notify && !c._retry) { c._retry = 1; try { await sleep(1200); return await mcpRPC(c, method, params); } finally { delete c._retry; } } // a busy server: try once more
     if (!r.ok) throw Object.assign(new Error('connector error ' + r.status), { status: r.status });
     const ct = r.headers.get('content-type') || ''; let msg = null;
     if (ct.includes('event-stream')) { for (const line of (await r.text()).split('\n')) if (line.startsWith('data:')) { try { const j = JSON.parse(line.slice(5)); if (j.id === body.id) msg = j; } catch (_) { } } }
@@ -826,7 +827,7 @@ function catalogTools(text, qtext) {
 async function routedTools(text, qtext, ui) {
   const P = plugSettings(), cands = [];
   for (const p of P.custom) cands.push({ id: 'p:' + p.id, label: p.name, line: `${p.name}: ${p.desc || 'no description'} | args {"q":"search words"}`, run: a => runCustom(p, a.q || cleanQuery(qtext)) });
-  for (const c of P.conn.filter(c => !c.web)) for (const t of (c.tools || []).filter(t => !(connOf(c).hide && connOf(c).hide.test(t.name)))) cands.push({ id: `c:${c.id}:${t.name}`, label: `${c.name} (${t.name})`, when: connOf(c).when, line: `${c.name} → ${t.name}: ${t.description} | ${JSON.stringify(shortSchema(t.schema))}`, run: async a0 => { const a = Object.assign({}, connOf(c).defaults || {}, a0); return ({ label: c.name, text: `${c.name.toUpperCase()} CONNECTOR, tool ${t.name}:\n` + clip(await mcpCall(c, t.name, a), 6000), sources: [{ title: c.name, url: c.url.replace(/\/mcp\/?$/, '') }] }); } });
+  for (const c of P.conn.filter(c => !c.web)) for (const t of (c.tools || []).filter(t => !(connOf(c).hide && connOf(c).hide.test(t.name)))) cands.push({ id: `c:${c.id}:${t.name}`, label: `${c.name} (${t.name})`, when: connOf(c).when, line: `${c.name} → ${t.name}: ${t.description} | ${JSON.stringify(shortSchema(t.schema))}`, run: async a0 => { const a = Object.assign({}, connOf(c).defaults || {}, a0); return ({ label: c.name, text: `${c.name.toUpperCase()} CONNECTOR, tool ${t.name}:\n` + clip(await mcpCall(c, t.name, a), connOf(c).max || 6000), sources: [{ title: c.name, url: c.url.replace(/\/mcp\/?$/, '') }] }); } });
   if (!cands.length) return [];
   // only ask the brain when the message actually sounds like one of these tools (fast: most messages skip this)
   const words = new Set((text.toLowerCase().match(/[a-z0-9][a-z0-9_-]{2,}/g) || []).filter(w => !PAST_STOP.has(w) && !STOPW.has(w)));
