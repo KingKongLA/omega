@@ -13,18 +13,18 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=52">
+<link rel="stylesheet" href="style.css?v=53">
 </head>
 <body>
 <div class="app" id="app">
   <aside id="side">
-    <div class="brand"><span class="logo">Ω</span>OMEGA</div>
+    <div class="brand">OMEGA</div>
     <button class="navbtn" id="newChat"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New chat</button>
     <input type="search" id="chatSearch" class="search" placeholder="Search chats" aria-label="Search chats">
     <div class="label">Recent</div>
     <div class="chats" id="chats"></div>
     <div class="foot">
-      <button class="navbtn" id="openPlug"><span style="width:18px;text-align:center">🧩</span> Plug-ins & connectors <span class="hint" id="plugCount" style="margin-left:auto"></span></button>
+      <button class="navbtn" id="openPlug"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6v4a2 2 0 1 0 4 0h2v6h-2a2 2 0 1 0 0 4h2v4H3V3h6z"/></svg>Plug-ins & connectors <span class="hint" id="plugCount" style="margin-left:auto"></span></button>
       <button class="navbtn" id="openMem"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>Memory and learning</button>
       <button class="navbtn" id="openSet"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Brain and settings</button>
     </div>
@@ -45,11 +45,11 @@
         <div class="atttray" id="attTray" hidden></div>
         <textarea id="input" rows="1" placeholder="Message OMEGA" aria-label="Message OMEGA"></textarea>
         <div class="tools">
-          <button class="iconbtn" id="attachBtn" aria-label="Attach photos, a video or a file" title="Attach photos, a video, a PDF or a text file"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.7 3.7 0 0 1 5.2 5.2l-9.2 9.2a1.8 1.8 0 0 1-2.6-2.6l8.5-8.5"/></svg></button>
+          <button class="iconbtn" id="attachBtn" aria-label="Attach photos, a video or a file" title="Attach photos, a video, a PDF or a text file"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
           <input type="file" id="fileIn" multiple accept="image/*,video/*,.pdf,.txt,.md,.csv,.json,.js,.ts,.py,.html,.css,.xml,.log,.yml,.yaml,.srt" hidden>
-          <button class="chip" id="webChip" aria-pressed="true" title="Live info: weather, news, web">🌐 Live info</button>
-          <button class="chip" id="codeChip" aria-pressed="false" title="Coding mode">&lt;/&gt; Code</button>
-          <button class="chip" id="thinkChip" aria-pressed="false" title="Think harder before answering (slower, smarter)">💡 Think</button>
+          <button class="chip" id="webChip" aria-pressed="true" title="Live info: weather, news, web"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>Search</button>
+          <button class="chip" id="codeChip" aria-pressed="false" title="Coding mode"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>Code</button>
+          <button class="chip" id="thinkChip" aria-pressed="false" title="Think harder before answering (slower, smarter)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>Think</button>
           <button class="iconbtn" id="mic" aria-label="Dictate" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
           <button class="send" id="send" aria-label="Send" disabled><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
         </div>
@@ -147,7 +147,7 @@
   <div class="row"><button class="btn pri" id="fbSave">Save lesson</button></div>
 </div>
 
-<script src="video.js?v=52" defer></script>
-<script type="module" src="app.js?v=52"></script>
+<script src="video.js?v=53" defer></script>
+<script type="module" src="app.js?v=53"></script>
 </body>
 </html>

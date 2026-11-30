@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.15.2';
+const VERSION = '3.16.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -194,7 +194,7 @@ function openPlayer(code) {
 }
 function closePlayer() { const p = document.getElementById('player'); if (p) p.remove(); }
 function copyText(text, b) {
-  const done = ok => { if (!b) return; const o = b.textContent; b.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(() => { b.textContent = o; }, 1400); };
+  const done = ok => { if (!b) return; const o = b.innerHTML; b.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(() => { b.innerHTML = o; }, 1400); };
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => done(true), () => done(false));
   else { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) { } t.remove(); done(ok); }
 }
@@ -1379,11 +1379,11 @@ if (window.visualViewport) {
 const col = $('#col'), scroller = $('#scroll'), inp = $('#input'), sendBtn = $('#send');
 let stick = true; scroller.addEventListener('scroll', () => { stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80; });
 const toBottom = f => { if (f || stick) scroller.scrollTop = scroller.scrollHeight; };
-const SUGG = [
-  ['Research', 'free ways to get more construction leads in LA'],
-  ["What's the weather", 'this weekend?'],
-  ['Write me a script', 'for a 30-second GTA 6 clip'],
-  ["What's in the news", 'today?'],
+const SUGG = [ // [short label on the button, what gets typed]
+  ['Find construction leads', 'Research free ways to get more construction leads in LA'],
+  ['Weekend weather', "What's the weather this weekend?"],
+  ['Script a GTA 6 clip', 'Write me a script for a 30-second GTA 6 clip'],
+  ["Today's news", "What's in the news today?"],
 ];
 function greet() { const h = new Date().getHours(); return h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; }
 async function refreshWelcome() {
@@ -1407,8 +1407,8 @@ async function refreshWelcome() {
     if ((RANK[d.rec] || 0) > (RANK[loadedKey] || 0) && settings.skipRec !== d.rec) upgrade = `<div class="setup" style="margin-bottom:14px"><p style="margin:0 0 10px"><b>Your ${esc(kindWord(d.kind))} can run a smarter brain:</b> ${esc(r.name)} (${saved ? `already saved on this ${DEVICE}, switches in seconds` : 'about ' + sizeText(r.sizeMB)}). ${esc(d.why)}</p><button class="btn pri" id="recGo">${saved ? 'Switch' : 'Get'} ${esc(r.name)}</button> <button class="btn" id="recSkip">Not now</button><div class="bar" id="recBarWrap" hidden><div class="fill" id="recBar"></div></div><p class="hint" id="recText" style="margin-top:8px"></p></div>`;
   }
   if (chat) return;
-  col.innerHTML = `${crashNote ? `<div class="err" style="max-width:520px;margin:8px auto">${esc(crashNote)}</div>` : ''}<div class="welcome"><div class="big">Ω</div><h1>${esc(greet())}${first}</h1><p>${engine || cloudOn() ? 'What do you want to get done?' : `Your own AI, running on your ${DEVICE}.`}</p>${engine ? `<p class="hint" style="margin:-10px 0 14px">✓ ${esc(modelOf(loadedKey).name)} is saved on this ${DEVICE}, so it opens instantly next time, even offline.</p>` : ''}${engine && IS_IOS && !STANDALONE ? `<div class="setup" style="margin-bottom:14px"><p style="margin:0"><b>Tip:</b> tap Share → <b>Add to Home Screen</b>. Safari can clear saved website data after 7 days without a visit, but not for Home Screen apps. (The Home Screen app downloads the brain once more the first time you open it.)</p></div>` : ''}${setup}${upgrade}${engine || cloudOn() ? `<div class="sugg">${SUGG.map((s, i) => `<button data-s="${i}"><b>${esc(s[0])}</b><span>${esc(s[1])}</span></button>`).join('')}</div>` : ''}</div>`;
-  col.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { const s = SUGG[+b.dataset.s]; inp.value = s[0] + ' ' + s[1]; grow(); inp.focus(); });
+  col.innerHTML = `${crashNote ? `<div class="err" style="max-width:520px;margin:8px auto">${esc(crashNote)}</div>` : ''}<div class="welcome"><h1><span class="mark">Ω</span>${esc(greet())}${first}</h1>${engine || cloudOn() ? '' : `<p>Your own AI, running on your ${DEVICE}.</p>`}${engine && IS_IOS && !STANDALONE ? `<div class="setup" style="margin-bottom:14px"><p style="margin:0"><b>Tip:</b> tap Share → <b>Add to Home Screen</b>. Safari can clear saved website data after 7 days without a visit, but not for Home Screen apps. (The Home Screen app downloads the brain once more the first time you open it.)</p></div>` : ''}${setup}${upgrade}${engine || cloudOn() ? `<div class="sugg">${SUGG.map((s, i) => `<button data-s="${i}">${esc(s[0])}</button>`).join('')}</div>` : ''}</div>`;
+  col.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { inp.value = SUGG[+b.dataset.s][1]; grow(); inp.focus(); });
   const cr = $('#crashRetry'), cl = $('#crashLighter');
   if (cr) cr.onclick = () => { crashBlocked = false; store.set('crashes', null); refreshWelcome(); };
   if (cl) cl.onclick = () => { let k = LIGHTER[settings.model]; while (k && !fitsDevice(modelOf(k))) k = LIGHTER[k]; crashBlocked = false; store.set('crashes', null); settings.model = k; store.set('settings', settings); cl.disabled = cr.disabled = true; $('#setupBarWrap').hidden = false; loadBrain(k, setupProgress).catch(e => showSetupError(e)); };
@@ -2034,7 +2034,7 @@ function speak(text, btn) {
 }
 function addBot() {
   const d = document.createElement('div'); d.className = 'msg bot';
-  d.innerHTML = '<div class="av">Ω</div><div class="body"><div class="work" hidden><span class="spin"></span><span class="wt"></span></div><div class="live" hidden></div><div class="think" hidden></div><div class="md ans"><span class="typing"><i></i><i></i><i></i></span></div><div class="srcs"></div><div class="acts" hidden></div></div>';
+  d.innerHTML = '<div class="body"><div class="work" hidden><span class="spin"></span><span class="wt"></span></div><div class="live" hidden></div><div class="think" hidden></div><div class="md ans"><span class="typing"><i></i><i></i><i></i></span></div><div class="srcs"></div><div class="acts" hidden></div></div>';
   col.appendChild(d);
   const ui = { el: d, think: d.querySelector('.think'), work: d.querySelector('.work'), wt: d.querySelector('.wt'), live: d.querySelector('.live'), ans: d.querySelector('.ans'), srcs: d.querySelector('.srcs'), acts: d.querySelector('.acts') };
   d._ui = ui; return ui;
@@ -2042,18 +2042,21 @@ function addBot() {
 function showSources(ui, srcs) {
   ui.srcs.innerHTML = (srcs || []).filter(s => /^https:\/\//.test(s.url)).slice(0, 8).map(s => { let h = ''; try { h = new URL(s.url).hostname.replace(/^www\./, ''); } catch (e) { } return `<a href="${esc(s.url)}" target="_blank" rel="noopener" title="${esc(s.title)}">${esc(h === 'news.google.com' ? s.title : h || s.title)}</a>`; }).join('');
 }
+const ICO = (d, w = 18) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const I_COPY = ICO('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>'), I_READ = ICO('<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>'), I_REDO = ICO('<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>');
+const I_UP = ICO('<path d="M7 11v9H4v-9zM7 11l4-7a2 2 0 0 1 3 2l-1 4h5a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 16.8 20H7"/>'), I_DOWN = ICO('<path d="M7 13V4H4v9zM7 13l4 7a2 2 0 0 0 3-2l-1-4h5a2 2 0 0 0 2-2.3l-1.2-6A2 2 0 0 0 16.8 4H7"/>');
 function showActs(ui, turn, q) {
   ui.acts.hidden = false;
-  ui.acts.innerHTML = `<button data-a="copy">Copy</button>${'speechSynthesis' in window ? '<button data-a="read" aria-label="Read out loud">🔊</button>' : ''}<button data-a="redo" aria-label="Get a new answer" title="Get a new answer">↻</button><button data-a="up" class="${turn.fb === 'up' ? 'on' : ''}" aria-label="Good answer">👍</button><button data-a="down" class="${turn.fb === 'down' ? 'on' : ''}" aria-label="Bad answer">👎</button>`;
-  ui.acts.querySelector('[data-a=copy]').onclick = e => copyText(turn.text, e.target);
+  ui.acts.innerHTML = `<button data-a="copy" aria-label="Copy" title="Copy">${I_COPY}<span class="sr">Copy</span></button>${'speechSynthesis' in window ? `<button data-a="read" aria-label="Read out loud" title="Read out loud">${I_READ}</button>` : ''}<button data-a="redo" aria-label="Get a new answer" title="Get a new answer">${I_REDO}</button><button data-a="up" class="${turn.fb === 'up' ? 'on' : ''}" aria-label="Good answer" title="Good answer">${I_UP}</button><button data-a="down" class="${turn.fb === 'down' ? 'on' : ''}" aria-label="Bad answer" title="Bad answer">${I_DOWN}</button>`;
+  ui.acts.querySelector('[data-a=copy]').onclick = e => copyText(turn.text, e.currentTarget);
   const rd = ui.acts.querySelector('[data-a=read]'); if (rd) rd.onclick = e => speak(turn.text, e.currentTarget);
   ui.acts.querySelector('[data-a=redo]').onclick = redoLast;
   ui.acts.querySelector('[data-a=up]').onclick = e => {
-    turn.fb = 'up'; e.target.classList.add('on'); ui.acts.querySelector('[data-a=down]').classList.remove('on');
+    turn.fb = 'up'; e.currentTarget.classList.add('on'); ui.acts.querySelector('[data-a=down]').classList.remove('on');
     if (q && !liked.some(x => x.q === q && x.a === turn.text)) { liked.push({ q, a: turn.text, t: Date.now() }); liked = liked.slice(-300); store.set('liked', liked); }
     saveChats();
   };
-  ui.acts.querySelector('[data-a=down]').onclick = e => { turn.fb = 'down'; e.target.classList.add('on'); ui.acts.querySelector('[data-a=up]').classList.remove('on'); saveChats(); openFeedback(q, turn.text); };
+  ui.acts.querySelector('[data-a=down]').onclick = e => { turn.fb = 'down'; e.currentTarget.classList.add('on'); ui.acts.querySelector('[data-a=up]').classList.remove('on'); saveChats(); openFeedback(q, turn.text); };
 }
 function staticTurns() {
   col.innerHTML = '';

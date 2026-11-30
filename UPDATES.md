@@ -3,6 +3,15 @@
 ## Kevin's rules (every update must keep these)
 - **Never make Kevin ask twice.** OMEGA goes straight to the info he asks for. No "busy, try again" messages: when the free cloud brain or a connector is busy, OMEGA keeps trying by itself, and if it still can't, it shows the real info it found as a clean card (never raw data).
 - Everything stays free ($0), works on his iPhone (Safari), and no keys ever go in this repo.
+- **Look and feel like ChatGPT / Claude, not "AI-made".** Clean and plain: no emoji on buttons (simple line icons), no big logo tiles or heavy cards, quiet colors, one accent used sparingly. Every new screen must match this.
+
+## Nov 30, 2026, 12:01 PM (LA) – 3.16.0
+- New look, closer to the ChatGPT and Claude apps (Kevin said the old one looked AI-made).
+- Home screen: no orange logo tile, no extra lines. Just a calm greeting in a classic font and small suggestion buttons.
+- Message box: simple line icons instead of emoji (+, Search, Code, Think), and everything fits on one row.
+- Answers: no orange "Ω" badge next to every answer, and the Copy / Read out loud / Try again / 👍 / 👎 buttons are now plain icons.
+- Cleaner colors in light and dark mode; buttons are black/white instead of orange.
+- All 19 tests pass, 0 failures.
 
 ## Nov 30, 2026, 9:31 AM (LA) – 3.15.0 to 3.15.2
 - New free plug-in: 🧮 Wolfram|Alpha. Exact answers for math ("solve x^2 - 5x + 6 = 0"), science, calories ("calories in a Big Mac"), distances ("how far is LA from Tokyo"), populations and "how many days until…". Already switched on.
