@@ -5,6 +5,15 @@
 - Everything stays free ($0), works on his iPhone (Safari), and no keys ever go in this repo.
 - **Look and feel like ChatGPT / Apple, not "AI-made".** Apple system font, neutral greys, iOS blue, iOS bottom sheets, no emoji in status lines. Clean and plain: no emoji on buttons (simple line icons), no big logo tiles or heavy cards, quiet colors, one accent used sparingly. Every new screen must match this.
 
+## Nov 30, 2026, 3:40 PM (LA) – 3.20.0
+- Code mode works more like Claude Code. When you ask to change an app you already made ("make the button blue"), OMEGA now changes only those lines instead of writing the whole app again.
+- Under the app you see what changed: "Edited · v2 · +1 −1 lines". Tap **Show changes** to see the old line in red and the new one in green, or **Undo** to go back (your next change builds on the undone version).
+- New **Download** button on every app card: saves the app as an .html file (Files app on iPhone).
+- If a quick change doesn't line up, OMEGA quietly rewrites the whole file the old way, so nothing is lost.
+- Faster: real test on the free cloud brain, 5 changes to a to-do app: about 35 s each before, about 2.7 s each now (13× faster). Answers are also much shorter, so bigger apps don't get cut off.
+- New free plug-ins, already switched on: 🎁 **Free games** ("any free games on Epic?" → games you can grab free now, normal price, how long it lasts, claim link; also Steam, PlayStation, Xbox, Switch, phone) and 🕹️ **PC game deals** ("cheapest price for Elden Ring on Steam" → best price, which store, lowest price ever).
+- Tests: new codeedit.js. All 22 tests pass, 0 failures.
+
 ## Nov 30, 2026, 3:17 PM (LA) – 3.19.0
 - Plug-ins screen made simple, like Claude's connectors (Kevin said adding a plug-in was confusing).
 - ☰ → Plug-ins now shows just: a search box, **On** (everything you have, each with an on/off switch) and **Add more** (everything else, each with one blue Add button). Plug-ins and connectors are in one list.
@@ -57,6 +66,7 @@ Goal: OMEGA can use Kevin's PC, run code, browse and look at pages, always askin
 - [ ] 3. bridge/ helper for Windows (OMEGA Bridge, local MCP server, pairing secret, folder allow-list, action log) with read-only tools: list/read files, screenshot.
 - [ ] 4. Run code + write files, with permission cards and double confirm.
 - [ ] 5. Browser control (Playwright): open, click, type.
+- Code mode track (3.19.0): quick edits (only changed lines), Edited vN +/− with Show changes and Undo, Download. Next for Code mode: a short plan before big apps, multi-file projects, and running the app's own tests after each edit.
 Every step gets mocked tests (fake bridge server) before it ships. Never auto-approve anything.
 
 ## Nov 30, 2026, 5:45 AM (LA) – 3.14.0

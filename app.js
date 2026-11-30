@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.19.0';
+const VERSION = '3.20.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -154,7 +154,7 @@ function render(el, text, live) {
           const lines = code.split('\n').length;
           h += `<div class="appcard building"><div class="appicon"><span class="spinner"></span></div><div class="appinfo"><b>Building your ${kind}<span class="dots"></span></b><div class="sub">${lines < 3 ? 'Planning it out' : `Writing the code · ${lines} lines so far`}</div><div class="bar"><div class="fill indet"></div></div></div></div>`;
         } else {
-          h += `<div class="appcard"><div class="appicon">${kind === 'game' ? '🎮' : '✨'}</div><div class="appinfo"><b>${esc(appTitle(code, kind))}</b><div class="sub">Ready to ${kind === 'game' ? 'play' : 'use'} · made by OMEGA</div><div class="appbtns"><button class="primary" data-play="${id}">▶ ${kind === 'game' ? 'Play' : 'Open'}</button><a class="btn" data-linkfor="${id}" target="_blank" rel="noopener">🔗 Link</a><button data-showcode="${id}">Code</button></div></div></div>` + codeBox(true);
+          h += `<div class="appcard"><div class="appicon">${kind === 'game' ? '🎮' : '✨'}</div><div class="appinfo"><b>${esc(appTitle(code, kind))}</b><div class="sub">Ready to ${kind === 'game' ? 'play' : 'use'} · made by OMEGA</div><div class="appbtns"><button class="primary" data-play="${id}">▶ ${kind === 'game' ? 'Play' : 'Open'}</button><a class="btn" data-linkfor="${id}" target="_blank" rel="noopener">🔗 Link</a><button data-showcode="${id}">Code</button><button data-dl="${id}">Download</button></div></div></div>` + codeBox(true);
           makeLink(code).then(u => { const a = document.querySelector(`[data-linkfor="${id}"]`); if (a) a.href = u; }).catch(() => { });
         }
         continue;
@@ -199,7 +199,8 @@ function copyText(text, b) {
   else { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) { } t.remove(); done(ok); }
 }
 document.addEventListener('click', e => {
-  const b = e.target.closest && e.target.closest('[data-copy],[data-run],[data-play],[data-showcode],[data-linkfor]'); if (!b) return;
+  const b = e.target.closest && e.target.closest('[data-copy],[data-run],[data-play],[data-showcode],[data-linkfor],[data-dl]'); if (!b) return;
+  if (b.dataset.dl && codes[b.dataset.dl]) { downloadApp(codes[b.dataset.dl].code); const o = b.textContent; b.textContent = 'Saved'; setTimeout(() => { b.textContent = o; }, 1400); return; }
   if (b.dataset.play && codes[b.dataset.play]) { openPlayer(codes[b.dataset.play].code); return; }
   if (b.dataset.showcode) { const c = document.getElementById('c-' + b.dataset.showcode); if (c) { c.hidden = !c.hidden; b.textContent = c.hidden ? 'Code' : 'Hide code'; } return; }
   if (b.dataset.linkfor) { if (!b.getAttribute('href')) { e.preventDefault(); const c = codes[b.dataset.linkfor]; const w = window.open('', '_blank'); if (c) makeLink(c.code).then(u => { b.href = u; if (w) w.location.href = u; else location.href = u; }); } return; } // a new tab, so OMEGA stays open
@@ -847,7 +848,28 @@ const PLUGINS = [
       const list = (jsonIn(raw) || []).filter(m => m && m.question && !m.isResolved && !(m.closeTime && new Date(m.closeTime) < Date.now())).slice(0, 5); // only questions still open
       if (!list.length) throw new Error('no markets');
       const card = `🔮 Prediction markets (Manifold) for "${term}":\n` + list.map(m => `• ${m.question} — ${m.probability || (m.outcomeType === 'MULTIPLE_CHOICE' ? 'several answers' : '?')}${m.uniqueBettorCount ? ` (${m.uniqueBettorCount} traders)` : ''}`).join('\n');
-      return { label: 'Predictions', text: 'PREDICTION MARKETS (Manifold, play-money crowd forecasts; a % is the crowd\'s chance it happens, not a fact):\n' + card, plain: card, sources: list.slice(0, 3).map(m => ({ title: 'Manifold: ' + clip(m.question, 60), url: m.url })) }; } },
+      return { label: 'Predictions', text: 'PREDICTION MARKETS (Manifold, play-money crowd forecasts; a % is the crowd\'s chance it happens, not a fact):\n' + card, plain: card, sources: list.slice(0, 3).map(m => ({ title: 'Manifold: ' + clip(m.question, 60), url: m.url })) }; } },  { id: 'freegames', icon: '🎁', name: 'Free games', desc: 'Games you can get free right now (Epic, Steam, PlayStation, Xbox, Switch, phone) and how long each deal lasts', when: /\b(free (pc |epic |steam |ps ?[45] |playstation |xbox |switch |nintendo |mobile |android |iphone |ios )?games?( right now| this week| today| on (epic|steam|pc|ps ?[45]|playstation|xbox|switch))?|game giveaways?|epic (games )?(free|freebies?|giveaway)|free on (epic|steam)|giveaways? on (steam|epic|gog)|free (dlc|in-game loot))\b/i,
+    run: async t => { const low = t.toLowerCase(), P = [[/\bepic\b/, 'epic-games-store'], [/\bsteam\b/, 'steam'], [/\bgog\b/, 'gog'], [/\bps ?5\b/, 'ps5'], [/\bps ?4\b/, 'ps4'], [/playstation/, 'ps4.ps5'], [/xbox/, 'xbox-one.xbox-series-xs'], [/switch|nintendo/, 'switch'], [/android/, 'android'], [/iphone|\bios\b/, 'ios'], [/\bpc\b/, 'pc']];
+      const plat = (P.find(([re]) => re.test(low)) || [])[1], dlc = /\b(dlc|loot|in-game)\b/.test(low) ? 'loot' : 'game';
+      const u = plat && plat.includes('.') ? `https://www.gamerpower.com/api/filter?platform=${plat}&type=${dlc}&sort-by=popularity` : `https://www.gamerpower.com/api/giveaways?type=${dlc}&sort-by=popularity${plat ? '&platform=' + plat : ''}`;
+      const d = await fetchT(u, { ms: 12000 }), list = Array.isArray(d) ? d.slice(0, 8) : [];
+      const where = plat ? { 'epic-games-store': 'Epic', 'ps4.ps5': 'PlayStation', 'xbox-one.xbox-series-xs': 'Xbox', ios: 'iPhone', pc: 'PC' }[plat] || plat.toUpperCase() : '';
+      if (!list.length) { const card = `🎁 No free ${dlc === 'loot' ? 'DLC' : 'games'}${where ? ' on ' + where : ''} right now (GamerPower). Check again in a day or two, Epic usually adds new ones on Thursdays.`; return { label: 'Free games', text: 'FREE GAME GIVEAWAYS (GamerPower):\n' + card, plain: card, sources: [{ title: 'GamerPower', url: 'https://www.gamerpower.com/' }] }; }
+      const rows = list.map(g => `• ${g.title.replace(/\s*(Key )?Giveaway$/i, '')} (${g.platforms})${g.worth && g.worth !== 'N/A' ? ', normally ' + g.worth : ''}${g.end_date && g.end_date !== 'N/A' ? ', free until ' + niceTime(g.end_date.replace(' ', 'T')) : ''}: ${g.open_giveaway_url}`);
+      const card = `🎁 Free ${dlc === 'loot' ? 'DLC and loot' : 'games'} right now${where ? ' on ' + where : ''}:\n` + rows.join('\n');
+      return { label: 'Free games', text: 'FREE GAME GIVEAWAYS (GamerPower, live; each line has the claim link):\n' + rows.join('\n'), plain: card, sources: [{ title: 'GamerPower giveaways', url: 'https://www.gamerpower.com/giveaways' }] }; } },
+  { id: 'gamedeals', icon: '🕹️', name: 'PC game deals', desc: 'The cheapest price for a PC game right now across Steam, Epic, GOG, Humble and 25+ stores', when: /\b(cheapshark|(pc|steam) game deals?|steam (sale|deals?)|(cheapest|lowest|best) (price|deal) (for|on) .{2,40}\b(on (steam|pc)|for pc|pc version|steam key)|(how much|price|cost) (is|for|of) .{2,40}\b(on steam|for pc|on pc)\b|is .{2,40} on sale (on steam|for pc))\b/i,
+    run: async t => { const title = cleanQuery(t).replace(/\b(cheapshark|pc|steam|game|games|deals?|sale|cheapest|lowest|best|price|prices|for|on|the|how much|is|of|cost|version|key|right now|today|a|an|what'?s|whats|find|me|get)\b/gi, ' ').replace(/[?!.]/g, ' ').replace(/\s+/g, ' ').trim();
+      const [games, stores] = await Promise.all([title ? fetchT(`https://www.cheapshark.com/api/1.0/games?title=${encodeURIComponent(title)}&limit=5`) : fetchT('https://www.cheapshark.com/api/1.0/deals?storeID=1&upperPrice=15&sortBy=Deal%20Rating&pageSize=6'), fetchT('https://www.cheapshark.com/api/1.0/stores').catch(() => [])]);
+      const sname = id => ((stores || []).find(s => s.storeID === String(id)) || {}).storeName || 'a store', link = id => 'https://www.cheapshark.com/redirect?dealID=' + id;
+      let rows;
+      if (title) { const g = (games || []).slice(0, 4); if (!g.length) throw new Error('no game found');
+        const deals = await Promise.all(g.slice(0, 3).map(x => fetchT('https://www.cheapshark.com/api/1.0/games?id=' + x.gameID).catch(() => null)));
+        rows = g.slice(0, 3).map((x, i) => { const dd = deals[i] && deals[i].deals && deals[i].deals[0], low = deals[i] && deals[i].cheapestPriceEver;
+          return `• ${x.external}: $${dd ? dd.price : x.cheapest}${dd ? ' at ' + sname(dd.storeID) + (Number(dd.savings) >= 1 ? ` (${Math.round(dd.savings)}% off $${dd.retailPrice})` : '') : ''}${low ? `, lowest ever $${low.price}` : ''}: ${link(dd ? dd.dealID : x.cheapestDealID)}`; }); }
+      else rows = (games || []).map(x => `• ${x.title}: $${x.salePrice} (was $${x.normalPrice}, ${Math.round(x.savings)}% off) on Steam: ${link(x.dealID)}`);
+      if (!rows.length) throw new Error('no deals'); const card = `🕹️ PC game prices right now${title ? ` for "${title}"` : ' (best Steam deals)'}:\n` + rows.join('\n');
+      return { label: 'PC game deals', text: 'PC GAME PRICES (CheapShark, live across 25+ stores, US dollars):\n' + rows.join('\n'), plain: card, sources: [{ title: 'CheapShark', url: 'https://www.cheapshark.com/' }] }; } },
 ];
 // connectors: free ones connect with one tap; some need your own key (it stays on this phone)
 // sports questions the scoreboard can't answer: injuries, odds, matchups, league news
@@ -1781,6 +1803,103 @@ async function testAndFix(ui, turn) {
   ui.wt.textContent = 'Tested the app: found an error'; turn.tested = 'error';
 }
 
+// ================= CODE MODE like Claude Code: quick edits, "what changed", versions, undo =================
+// Changing an app you already have ("make the button blue") no longer rewrites the whole file: the cloud brain sends only
+// the lines that change (SEARCH/REPLACE blocks, like Claude Code and Aider). Faster, and big apps no longer get cut off.
+const CODE_EDIT_WHEN = /\b(it|its|it's|this one|the (button|buttons|color|colors|background|text|title|font|game|app|page|player|score|speed|size|code|screen|layout)|bigger|smaller|change|fix|add|remove|delete|update|improve|instead|faster|slower|colou?rs?|rename|make (it|the|them|everything|all)|red|blue|green|yellow|orange|purple|pink|black|white|gr[ae]y|dark mode|light mode)\b/i;
+function isCodeEdit(text) {
+  return !/^(?:please |can you |could you |now )?(write|create|build|code|generate|program)\b/i.test(text) && !/\b(a|an|another|new)\b[\w\s]{0,30}\b(app|game|calculator|website|site|page|tool|timer|script|program|function)\b/i.test(text) && CODE_EDIT_WHEN.test(text);
+}
+// the newest app in this chat (the one a change request is about)
+function lastApp(turns) {
+  const list = turns || (chat && chat.turns) || [];
+  for (let i = list.length - 1; i >= 0; i--) { const t = list[i]; if (t.role === 'user') continue; const m = lastHtml(t.text); if (m) return { turn: t, code: m[2], ver: t.ver || 1 }; }
+  return null;
+}
+// apply SEARCH/REPLACE blocks; a block whose SEARCH isn't found exactly is retried ignoring spaces at line ends/starts
+function applyEdits(code, txt) {
+  const re = /<{5,9} ?SEARCH[^\n]*\n([\s\S]*?)\n?={5,9}[^\n]*\n([\s\S]*?)\n?>{5,9} ?REPLACE/g;
+  let m, n = 0, bad = 0;
+  while ((m = re.exec(txt))) {
+    n++; const [, find, put] = m;
+    if (find && code.includes(find)) { code = code.replace(find, () => put); continue; }
+    const norm = s => s.split('\n').map(l => l.trim()).join('\n').trim(), want = norm(find);
+    const lines = code.split('\n'), k = find.trim().split('\n').length; let hit = -1;
+    if (want) for (let i = 0; i + k <= lines.length; i++) if (norm(lines.slice(i, i + k).join('\n')) === want) { hit = i; break; }
+    if (hit < 0) { bad++; continue; }
+    lines.splice(hit, k, put); code = lines.join('\n');
+  }
+  return { code, n, bad };
+}
+// line diff (LCS) between two versions: what was added (+) and removed (−)
+function codeDiff(a, b) {
+  const A = String(a).split('\n'), B = String(b).split('\n');
+  let s = 0; while (s < A.length && s < B.length && A[s] === B[s]) s++;
+  let e = 0; while (e < A.length - s && e < B.length - s && A[A.length - 1 - e] === B[B.length - 1 - e]) e++;
+  const a2 = A.slice(s, A.length - e), b2 = B.slice(s, B.length - e), out = [];
+  if (a2.length * b2.length > 400000) { a2.forEach(l => out.push(['-', l])); b2.forEach(l => out.push(['+', l])); }
+  else {
+    const L = Array.from({ length: a2.length + 1 }, () => new Uint16Array(b2.length + 1));
+    for (let i = a2.length - 1; i >= 0; i--) for (let j = b2.length - 1; j >= 0; j--) L[i][j] = a2[i] === b2[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    let i = 0, j = 0;
+    while (i < a2.length || j < b2.length) {
+      if (i < a2.length && j < b2.length && a2[i] === b2[j]) { out.push([' ', a2[i]]); i++; j++; }
+      else if (j < b2.length && (i >= a2.length || L[i][j + 1] >= L[i + 1][j])) { out.push(['+', b2[j]]); j++; }
+      else { out.push(['-', a2[i]]); i++; }
+    }
+  }
+  return { lines: out.filter(x => x[0] !== ' '), adds: out.filter(x => x[0] === '+').length, dels: out.filter(x => x[0] === '-').length, at: s + 1 };
+}
+// under an edited app: "Edited · v2 · +3 −1 lines   Show changes   Undo"
+function showChanges(ui, turn, prev) {
+  const m = lastHtml(turn.text); if (!m || !prev || m[2] === prev.code) return;
+  const d = codeDiff(prev.code, m[2]); if (!d.adds && !d.dels) return;
+  turn.ver = (prev.ver || 1) + 1;
+  const box = document.createElement('div'); box.className = 'changes';
+  const rows = d.lines.slice(0, 60).map(([k, l]) => `<div class="${k === '+' ? 'add' : 'del'}">${k === '+' ? '+' : '−'} ${esc(clip(l, 160)) || '&nbsp;'}</div>`).join('') + (d.lines.length > 60 ? `<div class="more">…and ${d.lines.length - 60} more lines</div>` : '');
+  box.innerHTML = `<div class="chead"><span>Edited · v${turn.ver} · <b class="cadd">+${d.adds}</b> <b class="cdel">−${d.dels}</b> line${d.adds + d.dels === 1 ? '' : 's'}</span><button class="linkbtn" data-a="diff">Show changes</button><button class="linkbtn" data-a="undo">Undo</button></div><div class="diff" hidden>${rows}</div>`;
+  box.querySelector('[data-a=diff]').onclick = e => { const v = box.querySelector('.diff'); v.hidden = !v.hidden; e.currentTarget.textContent = v.hidden ? 'Show changes' : 'Hide changes'; };
+  box.querySelector('[data-a=undo]').onclick = () => {
+    const cur = lastHtml(turn.text); if (!cur) return;
+    turn.text = turn.text.replace(cur[0], () => '```html\n' + prev.code + '```'); turn.ver = prev.ver || 1; turn.undone = true;
+    render(ui.ans, turn.text); saveChats();
+    box.innerHTML = `<div class="chead"><span>Undone · back to v${prev.ver || 1}. Your next change builds on this one.</span></div>`;
+  };
+  (ui.ans.parentNode.querySelector('.selftest:last-of-type') || ui.ans).after(box);
+}
+// what the screen shows while a quick edit is being written: the one-line plan, then a "Changing the code" card
+function editingCard(out, ver) {
+  const say = out.split(/<{5,9} ?SEARCH/)[0].replace(/```[\s\S]*$/, '').trim(), n = (out.match(/>{5,9} ?REPLACE/g) || []).length;
+  return mdBlock(say || 'Working out what to change…') + `<div class="appcard building"><div class="appicon"><span class="spinner"></span></div><div class="appinfo"><b>Editing your app (v${ver} → v${ver + 1})<span class="dots"></span></b><div class="sub">Only changing what you asked · ${n ? n + ' change' + (n === 1 ? '' : 's') + ' written' : 'finding the right lines'}</div><div class="bar"><div class="fill indet"></div></div></div></div>`;
+}
+// returns true when the quick edit worked; false = fall back to rewriting the whole file (old way, nothing lost)
+async function quickEdit(text, ui, turn, prev) {
+  const ask = `Here is my current app:\n\n\`\`\`html\n${prev.code}\n\`\`\`\n\nChange request: ${text}\n\nDo NOT write the whole file again. Reply with ONE short sentence saying what you changed, then only the changes, each as a block exactly like this:\n<<<<<<< SEARCH\n(exact lines copied from the current code)\n=======\n(the new lines)\n>>>>>>> REPLACE\nThe SEARCH part must match the current code exactly, character for character, and be short (only the lines that change, plus a line around them if needed). Use as many blocks as needed. Make sure the app still works after the change.`;
+  const messages = [{ role: 'system', content: systemPrompt(true, false) }, { role: 'user', content: ask }];
+  if (window.OMEGA) window.OMEGA.lastPrompt = messages;
+  step(ui, 'Plan: change only the lines you asked about, keep the rest of the app the same');
+  ui.wt.textContent = 'Editing your app…'; ui.ans.innerHTML = editingCard('', prev.ver);
+  const o = { ui, maxTokens: 3000, temperature: 0.2, onText: out => { ui.ans.innerHTML = editingCard(thinkStrip(out), prev.ver); toBottom(); } };
+  let raw;
+  try { raw = await cloudChat(messages, o); } catch (e) { if (stopFlag) throw e; try { raw = await cloudChat(messages, o); } catch (e2) { if (stopFlag) throw e2; return false; } }
+  raw = thinkStrip(raw || '');
+  const r = applyEdits(prev.code, raw);
+  if (!r.n || r.bad || r.code === prev.code || !/<\/?(html|body|script|div|canvas)/i.test(r.code)) { step(ui, r.n ? 'A quick edit did not line up, so rewriting the whole file instead' : 'Rewriting the whole file'); return false; }
+  const say = raw.split(/<{5,9} ?SEARCH/)[0].replace(/```[\s\S]*$/, '').trim() || 'Done, I made that change.';
+  step(ui, `Changed ${r.n} part${r.n === 1 ? '' : 's'} of the code`);
+  turn.text = say + '\n\n```html\n' + r.code + (r.code.endsWith('\n') ? '' : '\n') + '```';
+  ui.wt.textContent = `☁️ Edited by ${o.model === 'free cloud' || !o.model ? 'the free cloud brain' : o.brain || CLOUD_NAME[cloudProvider()]}`;
+  render(ui.ans, turn.text);
+  return true;
+}
+// download an app as a real .html file (Files app on iPhone)
+function downloadApp(code) {
+  const name = (appTitle(code, appKind(code, '')).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'omega-app') + '.html';
+  const u = URL.createObjectURL(new Blob([code], { type: 'text/html' }));
+  const a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 60000); return name;
+}
+
 // ---------------- video editor ----------------
 let videoBusy = false; // Stop also stops a video edit that's running
 async function editVideo(text, files, ui, turn) {
@@ -1988,6 +2107,9 @@ async function answerInCloud(text, live, att, ui, turn, media = []) {
   if (media.length && !cloudSees()) throw new Error('the free cloud brain cannot see photos, using OMEGA\'s eyes');
   ui.work.hidden = false; ui.wt.textContent = '☁️ Asking the cloud brain…';
   const codeMode = $('#codeChip').getAttribute('aria-pressed') === 'true';
+  // changing the app you already have: send only the changed lines (fast), else fall back to the whole file
+  const prevApp = codeMode && !media.length && !att && isCodeEdit(text) ? lastApp(chat.turns.slice(0, -1)) : null;
+  if (prevApp && prevApp.code.length > 400 && settings.quickEdit !== false && await quickEdit(text, ui, turn, prevApp)) return;
   const files = att ? attText(att) : '';
   const content = (live ? 'LIVE INFO (fetched just now):\n' + clip(live, 11000) + '\n\n(Use the LIVE INFO above when it helps; it is current, so copy numbers exactly. For live facts (scores, prices, times, weather, news), if it does not have the exact detail, say so. For everything else, if the LIVE INFO is off-topic or empty, just answer from your own knowledge and do not mention the LIVE INFO at all.)\n---\n' : '') + (files ? `Attached file(s):\n-----\n${clip(files, 30000)}\n-----\n\n` : '') + memoryHint(text) + text;
   let user = content;
@@ -2240,6 +2362,7 @@ async function send(opts = {}) {
   const ui = addBot(); toBottom(true);
   setBusy(true); stopFlag = false; stopWaiters.length = 0;
   const turn = { role: 'assistant', text: '', sources: [] };
+  const appBefore = $('#codeChip').getAttribute('aria-pressed') === 'true' && isCodeEdit(text) ? lastApp(chat.turns.slice(0, -1)) : null; // for "Edited · v2 · +3 −1"
   try {
     const media = att ? att.files.filter(f => (f.kind === 'image' && f.data) || (f.kind === 'video' && f.blob)) : [];
     if (att && att.files.some(f => (f.kind === 'image' || f.kind === 'video')) && !media.length) { turn.text = 'That photo/video is no longer in memory (saved chats keep only a preview). Attach it again with 📎 and ask.'; render(ui.ans, turn.text); return; }
@@ -2300,7 +2423,7 @@ async function send(opts = {}) {
     if (/^(what'?s|whats|what is|what was|what'?s|do you know|do you remember|remember|you remember|tell me)\s+my name\b|^who am i\b|\bwhat(?:'?s| is| was) my name\b/i.test(text) && profile.name) { turn.text = `Your name is ${profile.name}.`; render(ui.ans, turn.text); return; }
     // "what can you do?": a real list of OMEGA's abilities (the brain itself doesn't know them)
     if (!att && /^(?:yo |hey |so |ok |omega,? )*(?:what can (?:you|omega) do|what (?:are|r) (?:your|omega'?s) (?:features|abilities|skills)|what do you do|how do i use (?:you|omega|this)|help|what can i (?:ask|do with) (?:you|omega|this))\??$/i.test(text.trim())) {
-      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
+      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Then just say what to change (\"make the button blue\"): I change only those lines and show you what changed, with Undo. Tap Download to save it. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
       render(ui.ans, turn.text); return;
     }
     const pic = att ? null : pictureRequest(text);
@@ -2408,7 +2531,7 @@ async function send(opts = {}) {
     const userContent = (live ? 'LIVE INFO (fetched just now):\n' + clip(live, IS_PHONE && ctxNow() < 8192 ? 2400 : 5000) + '\n\n(Answer using the LIVE INFO above. It is real and current. Copy numbers, times and names exactly as written, and name the source. If it lists headlines or results, summarize the most relevant ones, and prefer the newest dated item. If the LIVE INFO does not contain the exact answer to a live question (a time, score, price or date), say you could not find that exact detail and share what you did find. Never guess numbers, times or scores. For general questions (history, science, how things work), if the LIVE INFO is off-topic, just answer from what you know and do not mention it.)\n---\n' : '') + (att && attText(att) ? `Here is the file the user attached (${att.files.map(f => f.name).join(', ')}):\n-----\n${clip(attText(att), Math.max(1200, (ctxNow() - 900) * 3))}\n-----\n\nUsing the file above, answer this: ` : '') + memoryHint(text) + text + (wantsApp ? '\n\n(Make it as ONE complete, working ```html file with the CSS and JavaScript inside. No input() prompts. It must work on a phone screen.)' : '');
     const win = ctxNow(), big = win >= 8192;
     // keep the last code whole only when this is a change to it ("make it bigger"), not when asking for something new
-    const editsCode = codeMode && !/^(?:please |can you |could you |now )?(write|create|build|code|generate|program)\b/i.test(text) && !/\b(a|an|another|new)\b[\w\s]{0,30}\b(app|game|calculator|website|site|page|tool|timer|script|program|function)\b/i.test(text) && /\b(it|its|it's|this one|the (button|buttons|color|colors|background|text|title|font|game|app|page|player|score|speed|size|code)|bigger|smaller|change|fix|add|remove|update|improve|instead|faster|slower|colou?r|rename)\b/i.test(text);
+    const editsCode = codeMode && isCodeEdit(text);
     const hist = historyFor(big ? (IS_PHONE ? 9000 : 16000) : IS_PHONE ? (live ? 1200 : codeMode ? 3000 : 2600) : (live ? 3500 : 6000), editsCode);
     if (hist.length) hist.pop(); // drop the current user turn (already added) — we send the enriched version
     // changing earlier code: give the small brain ONLY that code + the change, so it can't mix up which app it is
@@ -2482,6 +2605,7 @@ async function send(opts = {}) {
     turn.text = '';
   } finally {
     if (turn.text && !stopFlag && lastHtml(turn.text) && settings.selfTest !== false && !window.__omegaNoSelfTest) { try { await testAndFix(ui, turn); } catch (e) { } }
+    if (turn.text && !stopFlag && appBefore) { try { showChanges(ui, turn, appBefore); } catch (e) { } }
     pastNote = '';
     if (turn.text && turn.memo) { const mm = document.createElement('div'); mm.className = 'hint memo'; mm.textContent = 'Memory updated: ' + turn.memo.join(' · '); ui.ans.after(mm); }
     if (turn.text) { chat.turns.push(turn); showSources(ui, turn.sources); showActs(ui, turn, text); if (spoken && !stopFlag && settings.voiceReply !== false) { const rb = ui.acts.querySelector('[data-a=read]'); if (rb) speak(turn.text, rb); } }

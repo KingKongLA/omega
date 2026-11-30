@@ -437,3 +437,10 @@ details.adv[open]>summary{color:var(--mute)}
 .sheet .pluglist .plugrow button.primary{background:var(--acc);color:#fff}
 .sheet .pluglist .plugrow button.ghost{background:transparent;color:#ff3b30}
 @media(max-width:899px){#plugSheet{height:calc(100% - 48px - env(safe-area-inset-top))}}
+/* Code mode: what changed in an edited app */
+.changes{margin:6px 0 4px;font-size:13px;color:var(--mute)}
+.changes .chead{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
+.changes .cadd{color:#1a7f37;font-weight:600}.changes .cdel{color:#cf222e;font-weight:600}
+.changes .linkbtn{font:inherit;font-size:13px;background:none;border:0;padding:6px 0;color:#0a84ff;cursor:pointer}
+.changes .diff{margin-top:6px;background:var(--code);border-radius:10px;padding:8px 10px;font:12px/1.5 ui-monospace,Menlo,monospace;overflow-x:auto;max-height:320px;overflow-y:auto}
+.changes .diff div{white-space:pre}.changes .diff .add{color:#1a7f37;background:rgba(26,127,55,.08)}.changes .diff .del{color:#cf222e;background:rgba(207,34,46,.08)}.changes .diff .more{color:var(--mute)}
