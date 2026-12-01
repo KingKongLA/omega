@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=61">
+<link rel="stylesheet" href="style.css?v=62">
 </head>
 <body>
 <div class="app" id="app">
@@ -145,6 +145,13 @@
     <p class="hint">What OMEGA did (newest first):</p>
     <ul id="agentLog" class="agentlog"></ul>
     <div class="row"><button class="btn" id="agentClear">Clear the log</button></div>
+    <div id="pcBox" hidden>
+      <h3>My PC (OMEGA Bridge)</h3>
+      <p class="hint">OMEGA can only look at the folders you allowed on your PC, and asks you before every action. The PC also keeps its own log.</p>
+      <div class="row"><button class="btn" id="pcStop">Stop everything on my PC</button><button class="btn" id="pcLog">Show my PC's log</button></div>
+      <p class="hint" id="pcMsg"></p>
+      <ul id="pcLogList" class="agentlog"></ul>
+    </div>
     <h3>Built-in skills</h3>
     <div id="plugBuiltin" class="pluglist"></div>
   </details>
@@ -157,7 +164,7 @@
   <div class="row"><button class="btn pri" id="fbSave">Save lesson</button></div>
 </div>
 
-<script src="video.js?v=61" defer></script>
-<script type="module" src="app.js?v=61"></script>
+<script src="video.js?v=62" defer></script>
+<script type="module" src="app.js?v=62"></script>
 </body>
 </html>

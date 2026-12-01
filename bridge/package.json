@@ -1,0 +1,9 @@
+{
+  "name": "omega-bridge",
+  "version": "0.1.0",
+  "description": "OMEGA Bridge: lets OMEGA on your phone look at your PC, only when you tap Allow. Read-only for now.",
+  "main": "omega-bridge.js",
+  "scripts": { "start": "node omega-bridge.js" },
+  "license": "MIT",
+  "private": true
+}

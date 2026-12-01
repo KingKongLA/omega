@@ -7,9 +7,10 @@ cd tests && npm install
 cd .. && python3 -m http.server 8766 &      # serve the site from the repo root
 cd tests
 node site_test.js http://localhost:8766/index.html   # main test: must say FAILS: 0
-for t in route ui ui2 xss st3 vunit team mem follow keys3 conn2 plugtest travel shopevents sportsplug cloud stop2 wolfram agent look codeedit browse; do node $t.js http://localhost:8766/index.html; done
+for t in route ui ui2 xss st3 vunit team mem follow keys3 conn2 plugtest travel shopevents sportsplug cloud stop2 wolfram agent look codeedit browse bridge lotsurf; do node $t.js http://localhost:8766/index.html; done
 ```
 
+- `bridge.js` starts the real OMEGA Bridge (bridge/omega-bridge.js) in a temp folder, attacks it (wrong secret, other sites, no or reused approvals, paths outside the allowed folders) and then pairs OMEGA with it. It needs no internet.
 - Run them one at a time (ui.js and stop2.js share one Chrome profile).
 - Set `CHROME=/path/to/chrome` if Chrome isn't at /usr/bin/google-chrome.
 - Every test should end with `errors none` (or PASS / SAFE / n/n).

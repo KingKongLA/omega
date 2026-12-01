@@ -1,0 +1,211 @@
+#!/usr/bin/env node
+// OMEGA Bridge: a small helper that lets OMEGA (on your phone) look at your PC, ONLY when you say yes.
+// - Runs only while you keep this window open. Close the window (or press Ctrl+C) and it's off.
+// - Every request needs the long secret made on THIS PC (it is never in the OMEGA code or on GitHub).
+// - Every tool call needs a one-time approval that OMEGA only gets after you tap Allow on your phone.
+// - It can only see the folders listed in folders.txt. Everything it does is written to log.txt.
+// - This version is READ-ONLY: list files, read files, search file names, take a screenshot. It cannot change anything.
+// No extra installs needed: plain Node.js (https://nodejs.org). For phone access it uses a free Cloudflare quick tunnel.
+'use strict';
+const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto'), { spawn, execFile } = require('child_process'), readline = require('readline');
+
+const VERSION = '0.1.0';
+const PORT = +process.env.OMEGA_BRIDGE_PORT || 8765;
+const HOME = process.env.OMEGA_BRIDGE_HOME || path.join(os.homedir(), '.omega-bridge');
+const ORIGINS = ['https://kingkongla.github.io', ...(process.env.OMEGA_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)];
+const APP = 'https://kingkongla.github.io/omega/';
+const MAX_READ = 100 * 1024, MAX_IMG = 3 * 1024 * 1024;
+
+// ---------- setup: secret, allowed folders, log ----------
+fs.mkdirSync(HOME, { recursive: true });
+const SECRET_FILE = path.join(HOME, 'secret.txt'), FOLDERS_FILE = path.join(HOME, 'folders.txt'), LOG_FILE = path.join(HOME, 'log.txt');
+let SECRET = '';
+try { SECRET = fs.readFileSync(SECRET_FILE, 'utf8').trim(); } catch (_) { }
+if (SECRET.length < 40) { SECRET = crypto.randomBytes(32).toString('base64url'); fs.writeFileSync(SECRET_FILE, SECRET + '\n', { mode: 0o600 }); }
+if (!fs.existsSync(FOLDERS_FILE)) {
+  const shared = path.join(os.homedir(), 'OMEGA'); fs.mkdirSync(shared, { recursive: true });
+  fs.writeFileSync(FOLDERS_FILE, [
+    '# Folders OMEGA is allowed to look at. One folder per line.',
+    '# Lines that start with # are switched off. Remove the # to allow that folder. Save, then restart the bridge.',
+    shared,
+    '# ' + path.join(os.homedir(), 'Desktop'),
+    '# ' + path.join(os.homedir(), 'Documents'),
+    '# ' + path.join(os.homedir(), 'Downloads'),
+    ''].join(os.EOL));
+}
+const real = p => { try { return fs.realpathSync.native(p); } catch (_) { return null; } };
+const FOLDERS = fs.readFileSync(FOLDERS_FILE, 'utf8').split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#')).map(p => real(path.resolve(p))).filter(Boolean);
+function log(what) { const line = `${new Date().toISOString()}  ${what}`; try { fs.appendFileSync(LOG_FILE, line + os.EOL); } catch (_) { } if (!process.env.OMEGA_QUIET) console.log(line); }
+
+// ---------- safety helpers ----------
+let paused = false, badAuth = 0, lockedUntil = 0;
+const approvals = new Map(); // one-time approvals: nonce -> { name, hash, exp }
+const hashArgs = (name, args) => crypto.createHash('sha256').update(name + '\n' + stable(args || {})).digest('hex');
+function stable(v) { if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']'; if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + stable(v[k])).join(',') + '}'; return JSON.stringify(v); }
+function sameSecret(h) { const m = /^Bearer\s+(.+)$/i.exec(h || ''); if (!m) return false; const a = Buffer.from(m[1].trim()), b = Buffer.from(SECRET); return a.length === b.length && crypto.timingSafeEqual(a, b); }
+// a path is OK only if, after following any shortcuts/links, it is inside an allowed folder
+function safePath(p) {
+  if (typeof p !== 'string' || !p.trim()) throw new Error('Give a folder or file path.');
+  let full = p.trim();
+  if (!path.isAbsolute(full)) full = path.join(FOLDERS[0] || os.homedir(), full);
+  const r = real(path.resolve(full)); if (!r) throw new Error('That file or folder does not exist (or is not allowed).');
+  if (!FOLDERS.some(f => r === f || r.startsWith(f.endsWith(path.sep) ? f : f + path.sep))) throw new Error('Not allowed: that is outside the folders in folders.txt.');
+  return r;
+}
+const IMG = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
+const text = t => ({ content: [{ type: 'text', text: t }] });
+
+// ---------- the tools (read-only) ----------
+const TOOLS = {
+  list_allowed_folders: { description: 'List the folders on the PC that OMEGA is allowed to look at.', schema: { type: 'object', properties: {} },
+    run: () => text(FOLDERS.length ? 'Allowed folders:\n' + FOLDERS.join('\n') : 'No folders are allowed yet. Add one to folders.txt on the PC.') },
+  list_files: { description: 'List the files and folders inside an allowed folder (name, size, date).', schema: { type: 'object', properties: { path: { type: 'string', description: 'folder path (default: the first allowed folder)' } } },
+    run: a => {
+      const dir = safePath(a.path || FOLDERS[0] || ''); if (!fs.statSync(dir).isDirectory()) throw new Error('That is a file, not a folder.');
+      const items = fs.readdirSync(dir, { withFileTypes: true }).slice(0, 300).map(d => { let s = null; try { s = fs.statSync(path.join(dir, d.name)); } catch (_) { } return { d, s }; });
+      items.sort((x, y) => (y.d.isDirectory() - x.d.isDirectory()) || x.d.name.localeCompare(y.d.name));
+      const kb = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+      return text(`${dir} (${items.length} items)\n` + (items.map(({ d, s }) => d.isDirectory() ? `[folder] ${d.name}` : `${d.name}  ${s ? kb(s.size) + '  ' + s.mtime.toISOString().slice(0, 10) : ''}`).join('\n') || '(empty folder)'));
+    } },
+  read_file: { description: 'Read a text file (or show a picture) inside an allowed folder. Text files up to 100 KB.', schema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+    run: a => {
+      const f = safePath(a.path); const st = fs.statSync(f); if (st.isDirectory()) throw new Error('That is a folder. Use list_files.');
+      const mime = IMG[path.extname(f).toLowerCase()];
+      if (mime) { if (st.size > MAX_IMG) throw new Error('That picture is too big (over 3 MB).'); return { content: [{ type: 'text', text: `Picture: ${f} (${(st.size / 1024).toFixed(0)} KB)` }, { type: 'image', data: fs.readFileSync(f).toString('base64'), mimeType: mime }] }; }
+      const fd = fs.openSync(f, 'r'), buf = Buffer.alloc(Math.min(st.size, MAX_READ)); fs.readSync(fd, buf, 0, buf.length, 0); fs.closeSync(fd);
+      if (buf.includes(0)) throw new Error('That is not a text file, so it cannot be read here.');
+      return text(`${f}${st.size > MAX_READ ? ' (first 100 KB only)' : ''}:\n\n` + buf.toString('utf8'));
+    } },
+  search_files: { description: 'Find files by name inside the allowed folders.', schema: { type: 'object', properties: { name: { type: 'string', description: 'part of the file name' }, path: { type: 'string', description: 'folder to search (default: all allowed folders)' } }, required: ['name'] },
+    run: a => {
+      const q = String(a.name || '').toLowerCase().trim(); if (!q) throw new Error('Say what name to look for.');
+      const roots = a.path ? [safePath(a.path)] : FOLDERS, out = [], t0 = Date.now();
+      const walk = (dir, depth) => { if (out.length >= 100 || depth > 6 || Date.now() - t0 > 3000) return; let es = []; try { es = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+        for (const e of es) { if (e.name.startsWith('.') || e.name === 'node_modules') continue; const p = path.join(dir, e.name); if (e.name.toLowerCase().includes(q)) out.push((e.isDirectory() ? '[folder] ' : '') + p); if (e.isDirectory() && !e.isSymbolicLink()) walk(p, depth + 1); if (out.length >= 100) return; } };
+      roots.forEach(r => walk(r, 0));
+      return text(out.length ? `Found ${out.length}${out.length >= 100 ? '+' : ''}:\n` + out.join('\n') : `Nothing named like "${a.name}" in the allowed folders.`);
+    } },
+  screenshot: { description: 'Take a screenshot of the PC screen and show it.', schema: { type: 'object', properties: {} },
+    run: async () => { const png = await screenshot(); return { content: [{ type: 'text', text: `Screenshot of the PC screen (${(png.length / 1024).toFixed(0)} KB).` }, { type: 'image', data: png.toString('base64'), mimeType: 'image/png' }] }; } },
+};
+function screenshot() {
+  if (process.env.OMEGA_FAKE_SCREENSHOT) return Promise.resolve(fs.readFileSync(process.env.OMEGA_FAKE_SCREENSHOT));
+  const out = path.join(os.tmpdir(), `omega-shot-${process.pid}.png`);
+  return new Promise((res, rej) => {
+    let cmd, args;
+    if (process.platform === 'win32') { // built into Windows: capture the main screen, shrink it to 1280 wide so it loads fast on the phone
+      cmd = 'powershell.exe'; args = ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); $w=[Math]::Min(1280,$b.Width); $h=[int]($b.Height*$w/$b.Width); $s=New-Object System.Drawing.Bitmap $i,$w,$h; $s.Save('${out.replace(/'/g, "''")}',[System.Drawing.Imaging.ImageFormat]::Png)`];
+    } else if (process.platform === 'darwin') { cmd = 'screencapture'; args = ['-x', out]; }
+    else { cmd = 'import'; args = ['-window', 'root', out]; }
+    execFile(cmd, args, { timeout: 20000 }, err => { if (err) return rej(new Error('Could not take a screenshot on this PC.')); try { const b = fs.readFileSync(out); fs.unlinkSync(out); res(b); } catch (e) { rej(e); } });
+  });
+}
+
+// ---------- the MCP server (same protocol OMEGA's connectors use) ----------
+async function handle(msg) {
+  const { method, params = {} } = msg;
+  if (method === 'initialize') return { protocolVersion: params.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'omega-bridge', version: VERSION }, instructions: 'OMEGA Bridge on Kevin\'s PC. Read-only. Every tool call needs a one-time approval from omega/approve.' };
+  if (method === 'ping') return {};
+  if (method === 'tools/list') return { tools: Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.description, inputSchema: t.schema, annotations: { readOnlyHint: true } })) };
+  if (method === 'omega/approve') { // OMEGA calls this only after you tap Allow. The approval works once, for this exact tool + details, for 60 seconds.
+    if (!TOOLS[params.name]) throw rpcErr(-32602, 'No such tool: ' + params.name);
+    const nonce = crypto.randomBytes(18).toString('base64url'); approvals.set(nonce, { name: params.name, hash: hashArgs(params.name, params.arguments), exp: Date.now() + 60000 });
+    log(`APPROVED by you on the phone: ${params.name} ${stable(params.arguments || {}).slice(0, 200)}`); return { approval: nonce, expiresIn: 60 };
+  }
+  if (method === 'omega/stop') { paused = true; approvals.clear(); log('STOP EVERYTHING pressed in OMEGA. The bridge refuses everything until you restart it.'); return { stopped: true }; }
+  if (method === 'omega/status') return { paused, version: VERSION, folders: FOLDERS, tools: Object.keys(TOOLS) };
+  if (method === 'omega/log') { let L = []; try { L = fs.readFileSync(LOG_FILE, 'utf8').trim().split(/\r?\n/).slice(-60); } catch (_) { } return { lines: L }; }
+  if (method === 'tools/call') {
+    const t = TOOLS[params.name]; if (!t) throw rpcErr(-32602, 'No such tool: ' + params.name);
+    const nonce = params._meta && params._meta['omega/approval'], a = nonce && approvals.get(nonce);
+    if (nonce) approvals.delete(nonce); // one use only
+    if (!a || a.exp < Date.now() || a.name !== params.name || a.hash !== hashArgs(params.name, params.arguments)) { log(`REFUSED (not approved on the phone): ${params.name} ${stable(params.arguments || {}).slice(0, 200)}`); throw rpcErr(-32001, 'Not approved: OMEGA must ask Kevin first (Allow on the phone).'); }
+    try { const r = await t.run(params.arguments || {}); log(`DONE: ${params.name} ${stable(params.arguments || {}).slice(0, 200)}`); return r; }
+    catch (e) { log(`FAILED: ${params.name}: ${e.message}`); return { content: [{ type: 'text', text: e.message }], isError: true }; }
+  }
+  if (method && method.startsWith('notifications/')) return null;
+  throw rpcErr(-32601, 'Unknown method: ' + method);
+}
+const rpcErr = (code, message) => Object.assign(new Error(message), { code });
+
+function cors(req, res) {
+  const o = req.headers.origin;
+  if (o && ORIGINS.includes(o)) { res.setHeader('Access-Control-Allow-Origin', o); res.setHeader('Vary', 'Origin'); res.setHeader('Access-Control-Allow-Headers', 'content-type, accept, authorization, mcp-session-id, mcp-protocol-version'); res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS'); res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id'); res.setHeader('Access-Control-Max-Age', '600'); }
+  return !o || ORIGINS.includes(o);
+}
+// the pairing page only opens on this PC itself (never through the tunnel)
+const fromThisPC = req => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) && !Object.keys(req.headers).some(h => h.startsWith('cf-') || h === 'x-forwarded-for') && /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '');
+let tunnelUrl = '';
+const pairLink = () => APP + '#bridge=' + Buffer.from(JSON.stringify({ u: (tunnelUrl || `http://localhost:${PORT}`) + '/mcp', s: SECRET })).toString('base64url');
+
+const server = http.createServer((req, res) => {
+  const ok = cors(req, res);
+  const url = (req.url || '/').split('?')[0];
+  if (req.method === 'GET' && (url === '/' || url === '/pair')) {
+    if (!fromThisPC(req)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(pairPage());
+  }
+  if (req.method === 'OPTIONS') { res.writeHead(ok ? 204 : 403); return res.end(); }
+  if (url !== '/mcp' || req.method !== 'POST') { res.writeHead(404); return res.end(); }
+  if (!ok) { res.writeHead(403); return res.end(); }
+  if (Date.now() < lockedUntil) { res.writeHead(429, { 'Content-Type': 'application/json' }); return res.end('{"error":"too many wrong secrets, wait a minute"}'); }
+  if (!sameSecret(req.headers.authorization)) { if (++badAuth >= 20) { lockedUntil = Date.now() + 60000; badAuth = 0; } log('REFUSED: wrong or missing secret'); res.writeHead(401, { 'Content-Type': 'application/json' }); return res.end('{"error":"wrong secret"}'); }
+  let body = ''; req.on('data', c => { body += c; if (body.length > 1e6) req.destroy(); });
+  req.on('end', async () => {
+    let msg; try { msg = JSON.parse(body); } catch (_) { res.writeHead(400); return res.end(); }
+    const sid = req.headers['mcp-session-id'] || crypto.randomBytes(12).toString('hex');
+    const reply = (obj, code = 200) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Mcp-Session-Id': sid }); res.end(obj ? JSON.stringify(obj) : ''); };
+    if (paused && !/^(initialize|omega\/status|omega\/log|notifications\/)/.test(msg.method || '')) return reply({ jsonrpc: '2.0', id: msg.id, error: { code: -32002, message: 'OMEGA Bridge is stopped (Stop everything was pressed). Restart it on the PC to use it again.' } });
+    try { const result = await handle(msg); if (msg.id === undefined) return reply(null, 202); reply({ jsonrpc: '2.0', id: msg.id, result }); }
+    catch (e) { reply({ jsonrpc: '2.0', id: msg.id, error: { code: e.code || -32000, message: e.message } }); }
+  });
+});
+
+function pairPage() {
+  const link = pairLink(), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OMEGA Bridge</title>
+<style>body{font:16px -apple-system,Segoe UI,sans-serif;max-width:640px;margin:32px auto;padding:0 16px;color:#111}h1{font-size:22px}.ok{color:#1a7f37}.warn{color:#b35900}#qr{margin:16px 0}code{background:#f2f2f2;padding:2px 5px;border-radius:4px;word-break:break-all}li{margin:6px 0}</style>
+<h1>OMEGA Bridge is on</h1>
+${tunnelUrl ? '<p class="ok">Your phone can reach this PC now.</p>' : '<p class="warn">The phone link (tunnel) is not running yet, so only this PC can reach the bridge. See the README.</p>'}
+<ol><li>On your iPhone, open the <b>Camera</b> and point it at this code.</li><li>Tap the link. OMEGA opens and asks <b>"Connect OMEGA Bridge?"</b> Tap OK.</li><li>Ask OMEGA things like <i>"what files are in my OMEGA folder on my PC"</i>. It will ask you before every action.</li></ol>
+<div id="qr"></div>
+<p>Folders OMEGA may look at: ${FOLDERS.map(f => '<code>' + esc(f) + '</code>').join(' ') || '<b>none</b>'}<br>Change them in <code>${esc(FOLDERS_FILE)}</code>, then restart the bridge.</p>
+<p>Keep this pairing code private. It works like a password. To make a new one, delete <code>${esc(SECRET_FILE)}</code> and restart.</p>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+<script>try{var q=qrcode(0,'L');q.addData(${JSON.stringify(link)});q.make();document.getElementById('qr').innerHTML=q.createSvgTag({cellSize:5,margin:2})}catch(e){document.getElementById('qr').textContent='(The QR code could not load. Copy the pairing link from the black window instead.)'}</script>`;
+}
+
+// ---------- the phone link: a free Cloudflare quick tunnel (no account) ----------
+function startTunnel() {
+  if (process.env.OMEGA_NO_TUNNEL) return;
+  const local = path.join(__dirname, process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared');
+  const bin = fs.existsSync(local) ? local : 'cloudflared';
+  let p; try { p = spawn(bin, ['tunnel', '--no-autoupdate', '--url', `http://localhost:${PORT}`], { windowsHide: true }); } catch (_) { return noTunnel(); }
+  p.on('error', noTunnel);
+  const look = d => { const m = String(d).match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/); if (m && !tunnelUrl) { tunnelUrl = m[0]; announce(); } };
+  p.stdout.on('data', look); p.stderr.on('data', look);
+  p.on('exit', () => { if (tunnelUrl) { log('The phone link (tunnel) stopped.'); tunnelUrl = ''; } });
+  process.on('exit', () => { try { p.kill(); } catch (_) { } });
+}
+function noTunnel() { openPairPage(); console.log('\n[!] cloudflared was not found, so your phone cannot reach this PC yet. Run start-omega-bridge.bat again and say Y to install it.\n'); }
+function announce() {
+  console.log('\n==================================================================');
+  console.log(' OMEGA Bridge is ON. Phone link: ' + tunnelUrl);
+  console.log(' To pair your phone: open  http://localhost:' + PORT + '/pair  on this PC and scan the QR code.');
+  console.log(' Or open this link on your phone (keep it private, it holds your secret):');
+  console.log(' ' + pairLink());
+  console.log(' Type "stop" + Enter here to refuse everything, "go" to allow again. Close this window to turn it off.');
+  console.log('==================================================================\n');
+  log('Phone link ready: ' + tunnelUrl);
+  openPairPage();
+}
+function openPairPage() { if (process.platform === 'win32' && !process.env.OMEGA_NO_OPEN) try { spawn('cmd', ['/c', 'start', '', `http://localhost:${PORT}/pair`], { windowsHide: true, detached: true }); } catch (_) { } }
+
+server.listen(PORT, '127.0.0.1', () => {
+  log(`OMEGA Bridge ${VERSION} started on this PC. Allowed folders: ${FOLDERS.join(' | ') || 'none'}`);
+  console.log(`Pairing page (this PC only): http://localhost:${PORT}/pair`);
+  startTunnel();
+  if (process.stdin.isTTY) readline.createInterface({ input: process.stdin }).on('line', l => { const c = l.trim().toLowerCase(); if (c === 'stop') { paused = true; approvals.clear(); log('Paused from the PC window.'); } else if (c === 'go') { paused = false; log('Allowed again from the PC window.'); } else if (c === 'log') { try { console.log(fs.readFileSync(LOG_FILE, 'utf8').split(/\r?\n/).slice(-30).join('\n')); } catch (_) { } } });
+});
+module.exports = { server };

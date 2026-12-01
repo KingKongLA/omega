@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.21.1';
+const VERSION = '3.22.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -919,6 +919,29 @@ const PLUGINS = [
       else rows = (games || []).map(x => `• ${x.title}: $${x.salePrice} (was $${x.normalPrice}, ${Math.round(x.savings)}% off) on Steam: ${link(x.dealID)}`);
       if (!rows.length) throw new Error('no deals'); const card = `🕹️ PC game prices right now${title ? ` for "${title}"` : ' (best Steam deals)'}:\n` + rows.join('\n');
       return { label: 'PC game deals', text: 'PC GAME PRICES (CheapShark, live across 25+ stores, US dollars):\n' + rows.join('\n'), plain: card, sources: [{ title: 'CheapShark', url: 'https://www.cheapshark.com/' }] }; } },
+  { id: 'lottery', icon: '🎰', name: 'Lottery numbers', desc: 'Latest Powerball and Mega Millions winning numbers and the next drawing day (official NY Lottery data)', when: /\b(power ?ball|mega ?millions?|lottery (numbers|results|drawing)|lotto (numbers|results)|winning (lottery |lotto )?numbers|did (my|i) (ticket|numbers) win)\b/i,
+    run: async t => { const games = /mega/i.test(t) && !/power ?ball/i.test(t) ? ['mega'] : /power ?ball/i.test(t) && !/mega/i.test(t) ? ['power'] : ['power', 'mega'];
+      const n = Math.min(5, +((t.match(/\b(?:last|past) (\d)\b/i) || [])[1] || (/\b(last|past|recent) (few|draws|drawings|results)\b/i.test(t) ? 3 : 1)));
+      const G = { power: { name: 'Powerball', url: 'https://data.ny.gov/resource/d6yy-54nr.json', days: [1, 3, 6], ball: r => { const w = r.winning_numbers.trim().split(/\s+/); return `${w.slice(0, 5).join(' ')} · Powerball ${w[5]}${r.multiplier ? ` (Power Play ${r.multiplier}x)` : ''}`; } },
+        mega: { name: 'Mega Millions', url: 'https://data.ny.gov/resource/5xaw-6ayf.json', days: [2, 5], ball: r => `${r.winning_numbers.trim()} · Mega Ball ${r.mega_ball}` } };
+      const day = s => new Date(s.slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+      const next = days => { const d = new Date(); for (let i = 0; i < 8; i++) { const x = new Date(d.getTime() + i * 864e5); if (days.includes(x.getDay()) && (i > 0 || d.getHours() < 20)) return i === 0 ? 'tonight' : x.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }); } return ''; };
+      const lists = await Promise.all(games.map(g => fetchT(`${G[g].url}?$order=draw_date%20DESC&$limit=${n}`)));
+      const lines = games.map((g, i) => { const L = Array.isArray(lists[i]) ? lists[i] : []; if (!L.length) return `${G[g].name}: no results right now.`; return `🎰 ${G[g].name}\n` + L.map(r => `- ${day(r.draw_date)}: ${G[g].ball(r)}`).join('\n') + `\n- Next drawing: ${next(G[g].days)} (about 11 PM Eastern)`; });
+      const card = lines.join('\n\n') + '\n\nCheck your ticket on the official lottery site or app before you celebrate.';
+      return { label: 'Lottery', text: 'LOTTERY RESULTS (official New York Lottery open data; numbers are the national Powerball / Mega Millions draws; jackpot amounts are NOT in this data):\n' + card, plain: card, sources: games.map(g => ({ title: G[g].name, url: g === 'power' ? 'https://www.powerball.com/' : 'https://www.megamillions.com/' })) }; } },
+  { id: 'surf', icon: '🌊', name: 'Surf and waves', desc: 'Wave height, swell and the next 3 days at any beach ("surf report Huntington Beach")', when: /\b(surf(ing)? (report|forecast|conditions|check|today|tomorrow|this weekend|at|in|near)|how (are|is|big are) the (waves|surf)|wave (height|size)s?|(big |good )?waves (at|in|today|tomorrow|this weekend)|swell (at|in|today|tomorrow|forecast)|(good|go) (day )?(to|for) surf(ing)?|can i surf)\b/i,
+    run: async t => { const place = rawPlace(t) ? placeFrom(t) : (t.replace(/\b(surf(ing)?|report|forecast|conditions|check|how|are|is|big|the|waves?|swell|today|tomorrow|tonight|this|weekend|right|now|at|in|near|for|what|whats|what's|good|day|to|go|can|i|wave|height|size)\b/gi, ' ').replace(/[^\w .'-]/g, ' ').replace(/\s+/g, ' ').trim() || placeFrom(t)), p = await geocode(place); const lat = p.latitude, lon = p.longitude, pts = [[lat, lon]];
+      for (const r of [0.15, 0.3, 0.45]) for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; pts.push([+(lat + r * Math.sin(a)).toFixed(3), +(lon + r * Math.cos(a) / Math.cos(lat * Math.PI / 180)).toFixed(3)]); } // one call: the spot and 24 points around it, use the closest one at sea
+      const d = await fetchT(`https://marine-api.open-meteo.com/v1/marine?latitude=${pts.map(x => x[0]).join(',')}&longitude=${pts.map(x => x[1]).join(',')}&current=wave_height,wave_period,wave_direction,swell_wave_height,swell_wave_period&daily=wave_height_max,wave_period_max&timezone=auto&length_unit=imperial&forecast_days=3`);
+      const sea = (Array.isArray(d) ? d : [d]).find(x => x && x.current && x.current.wave_height != null);
+      if (!sea) throw new Error('no ocean near ' + place);
+      const c = sea.current, ft = v => v == null ? '?' : v < 1 ? '<1' : Math.round(v * 10) / 10, dir = deg => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+      const feel = h => h < 1.5 ? 'flat, not much to ride' : h < 3 ? 'small, fine for beginners' : h < 5 ? 'fun size' : h < 8 ? 'solid, for good surfers' : 'big and powerful, experts only';
+      const days = sea.daily.time.map((x, i) => `${i ? new Date(x + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short' }) : 'Today'} up to ${ft(sea.daily.wave_height_max[i])} ft`).join(' · ');
+      const name = p.name + (p.admin1 ? ', ' + p.admin1 : '');
+      const card = `🌊 ${name} right now: waves about ${ft(c.wave_height)} ft every ${Math.round(c.wave_period || 0)} s from the ${dir(c.wave_direction || 0)} (${feel(c.wave_height)}). Swell ${ft(c.swell_wave_height)} ft at ${Math.round(c.swell_wave_period || 0)} s.\nNext days: ${days}.\nThis is an open-ocean model, so a sheltered beach can be smaller. Check a surf cam before you paddle out.`;
+      return { label: 'Surf', text: 'SURF AND WAVES (Open-Meteo marine model, open water near the spot; wave heights in feet):\n' + card, plain: card, sources: [{ title: 'Open-Meteo Marine', url: 'https://open-meteo.com/en/docs/marine-weather-api' }] }; } },
   { id: 'food', icon: '🥫', name: 'Food labels', desc: 'Nutrition label for store-bought food and drinks: calories, sugar, protein, salt, Nutri-Score grade and allergens ("how much sugar in a Monster")', when: /\b(nutri-?score|nutrition (facts|label|info)|food label|allergens?|ingredients (in|of)|(is|are) (?!(it|that|this|they|we|you|i|my|it'?s|to|eating|drinking|running|sleeping|working|walking)\b).{2,40} (healthy|unhealthy|bad for (you|me))|how (healthy|unhealthy) (is|are) (?!(it|that|this|my|to)\b)|how (much|many) (sugar|protein|fat|salt|sodium|carbs?|caffeine|grams of sugar)\b.{0,10}\b(in|does)|(sugar|protein|sodium|carbs?) (in|content of) (a |an |one )?\w)/i,
     run: async t => { const q = cleanQuery(t).replace(/\b(nutri-?score|nutrition|facts|label|info|food|allergens?|ingredients?|healthy|unhealthy|bad for (you|me)|how|much|many|sugar|protein|fat|salt|sodium|carbs?|caffeine|grams?|of|in|is|are|a|an|one|the|does|have|has|content|what|whats|what'?s|calories|can|bottle|bag|for|about|on|me|tell|give|show|get|check|look|up|label|you|it|they)\b/gi, ' ').replace(/[?!.,]/g, ' ').replace(/\s+/g, ' ').trim();
       if (q.length < 2) throw new Error('say the product name');
@@ -951,6 +974,7 @@ const CONNECTOR_CATALOG = [
   { name: 'AgentDeals', icon: '🛒', url: 'https://agentdeals.app/mcp', desc: 'Shopping: compare prices at Amazon, Walmart, Target, Best Buy, Costco and 160+ stores, plus today\'s best deals', when: /^(?![\s\S]*\b(stocks?|shares?|bitcoin|btc|ethereum|eth|crypto|coins?|flights?|plane|hotels?|gas prices?|rent|tickets?)\b)[\s\S]*\b(cheapest|best price|lowest price|price (of|for|on)|prices (of|for|on)|how much (is|are|does|do|for)|deals? (on|for)|best deals?|on sale|black friday|cyber monday|where (can|should|do|to) (i )?buy|compare prices|shopping for|worth buying|buy (a|an|the|some|new))\b/i, defaults: { limit: 8 }, drop: ['image', 'as_of', 'parsed', 'complete', 'stale', 'degraded', 'affiliate'], max: 6000 },
   { name: "What's Up In", icon: '🎟️', url: 'https://whatsupin.ai/mcp', desc: 'Events: concerts, comedy, festivals, food, sports and free things to do in LA and 35+ big cities', when: /^(?![\s\S]*\b(tv|netflix|hulu|episodes?|current events|news)\b)([\s\S]*\b(events?|concerts?|shows?|gigs?|festivals?|comedy|stand-?up|parties|party|nightlife|live music|exhibits?|markets?)\b[\s\S]*\b(tonight|today|tomorrow|this (week|weekend|month|friday|saturday|sunday)|next (week|weekend)|in [a-z]{2,}|near|around)\b|[\s\S]*\b(things|stuff|something fun) to do\b|[\s\S]*\bwhat'?s (happening|going on)\b)/i, defaults: { limit: 10 }, hide: /list_cities|get_city|get_event/, drop: ['sources', 'first_seen', 'last_seen', 'last_fetched', 'changed', 'posted_by_sources', 'rv', 'id', 'region', 'categories', 'searched', 'guidance', 'briefing_url', 'data_generated', 'coverage', 'attribution', 'by_day', 'search'], max: 6000 },
   { name: 'Sports Live', icon: '🏈', url: 'https://sports-scores-mcp.sigrunner.workers.dev/mcp', desc: 'Sports extras: injury reports, betting odds and spreads, matchup form and the latest league news (NFL, NBA, MLB, NHL, soccer, college, UFC)', when: SPORTS_EXTRA, hide: /list_sports|list_odds_leagues/, defaults: { limit: 12 }, drop: ['field_safety', 'see_also', 'served_at_utc', 'source_timestamp', 'league_id', 'season', 'round', 'source_updated_utc', 'data_age_seconds', 'status_raw', 'source', 'provider', 'freshest_data_age_seconds'], max: 6000 },
+  { name: 'My PC', icon: '💻', url: '', bridge: true, needsKey: 'Start OMEGA Bridge on your Windows PC (free helper, see the guide in OMEGA\'s GitHub, folder bridge). Then scan the QR code it shows with your iPhone camera, or paste its pairing link here.', desc: 'OMEGA Bridge: look at files and the screen on your PC, only when you tap Allow (read-only for now)' },
   { name: 'Zapier', icon: '⚡', url: '', needsKey: 'Go to mcp.zapier.com, make your MCP server, copy its address and paste it in the address box', desc: 'Connect 8,000+ apps (Gmail, Sheets, Calendar…) through your Zapier account', manual: true },
 ];
 const connOf = c => CONNECTOR_CATALOG.find(x => x.name === c.name) || {};
@@ -1079,7 +1103,7 @@ function catalogTools(text, qtext) {
 async function routedTools(text, qtext, ui) {
   const P = plugSettings(), cands = [];
   for (const p of P.custom) cands.push({ id: 'p:' + p.id, label: p.name, line: `${p.name}: ${p.desc || 'no description'} | args {"q":"search words"}`, run: a => runCustom(p, a.q || cleanQuery(qtext)) });
-  for (const c of P.conn.filter(c => !c.web)) for (const t of (c.tools || []).filter(t => !(connOf(c).hide && connOf(c).hide.test(t.name)))) cands.push({ id: `c:${c.id}:${t.name}`, label: `${c.name} (${t.name})`, when: connOf(c).when, line: `${c.name} → ${t.name}: ${t.description} | ${JSON.stringify(shortSchema(t.schema))}`, run: async a0 => { const sc = t.schema || {}, d = Object.entries(connOf(c).defaults || {}).filter(([k]) => sc.additionalProperties !== false || k in (sc.properties || {})); const a = Object.assign(Object.fromEntries(d), a0); /* strict tools refuse extra fields */ const raw = await mcpCall(c, t.name, a); let plain = ''; try { plain = connOf(c).format ? connOf(c).format(raw) : ''; } catch (_) { } return ({ label: c.name, text: `${c.name.toUpperCase()} CONNECTOR, tool ${t.name}:\n` + clip(raw, connOf(c).max || 6000), plain: plain || undefined, sources: [{ title: c.name, url: c.url.replace(/\/mcp\/?$/, '') }] }); } });
+  for (const c of P.conn.filter(c => !c.web && !c.bridge)) for (const t of (c.tools || []).filter(t => !(connOf(c).hide && connOf(c).hide.test(t.name)))) cands.push({ id: `c:${c.id}:${t.name}`, label: `${c.name} (${t.name})`, when: connOf(c).when, line: `${c.name} → ${t.name}: ${t.description} | ${JSON.stringify(shortSchema(t.schema))}`, run: async a0 => { const sc = t.schema || {}, d = Object.entries(connOf(c).defaults || {}).filter(([k]) => sc.additionalProperties !== false || k in (sc.properties || {})); const a = Object.assign(Object.fromEntries(d), a0); /* strict tools refuse extra fields */ const raw = await mcpCall(c, t.name, a); let plain = ''; try { plain = connOf(c).format ? connOf(c).format(raw) : ''; } catch (_) { } return ({ label: c.name, text: `${c.name.toUpperCase()} CONNECTOR, tool ${t.name}:\n` + clip(raw, connOf(c).max || 6000), plain: plain || undefined, sources: [{ title: c.name, url: c.url.replace(/\/mcp\/?$/, '') }] }); } });
   if (!cands.length) return [];
   // only ask the brain when the message actually sounds like one of these tools (fast: most messages skip this)
   const words = new Set((text.toLowerCase().match(/[a-z0-9][a-z0-9_-]{2,}/g) || []).filter(w => !PAST_STOP.has(w) && !STOPW.has(w)));
@@ -1122,8 +1146,8 @@ function renderPlugins() {
   $('#plugMine').innerHTML = mine.join(''); $('#mineHd').hidden = !mine.length;
   // Add more: plug-ins that are off + connectors you don't have yet, in one list
   $('#plugCatalog').innerHTML = PLUGINS.filter(p => !P.on.includes(p.id)).map(p => row(p.icon, p.name, p.desc, `<button type="button" class="primary" data-plug="${p.id}">Add</button>`)).join('');
-  $('#connCatalog').innerHTML = CONNECTOR_CATALOG.map((c, i) => P.conn.some(x => x.name === c.name) ? '' : row(c.icon, c.name, c.desc + (c.needsKey ? ' · needs your free key' : ''), `<button type="button" class="primary" data-addconn="${i}">Add</button>`,
-    c.needsKey ? `<div class="keybox" hidden><p>${esc(c.needsKey)}</p><div class="keyin"><input type="${c.manual ? 'url' : 'password'}" placeholder="${c.manual ? 'Paste the address' : 'Paste your key'}" autocomplete="off" spellcheck="false"><button type="button" class="primary" data-keygo="${i}">Connect</button></div></div>` : '')).join('');
+  $('#connCatalog').innerHTML = CONNECTOR_CATALOG.map((c, i) => P.conn.some(x => x.name === c.name) ? '' : row(c.icon, c.name, c.desc + (c.needsKey && !c.bridge ? ' · needs your free key' : ''), `<button type="button" class="primary" data-addconn="${i}">Add</button>`,
+    c.needsKey ? `<div class="keybox" hidden><p>${esc(c.needsKey)}</p><div class="keyin"><input type="${c.manual ? 'url' : 'password'}" placeholder="${c.bridge ? 'Paste the pairing link' : c.manual ? 'Paste the address' : 'Paste your key'}" autocomplete="off" spellcheck="false"><button type="button" class="primary" data-keygo="${i}">Connect</button></div></div>` : '')).join('');
   $('#moreHd').hidden = !$('#plugCatalog').children.length && !$('#connCatalog').children.length;
   const sb = $('#plugSearch'); if (sb && sb.value) filterPlugins();
   renderAgent();
@@ -1141,17 +1165,19 @@ async function addConnector(c, msgEl) {
   let url = c.url, token = c.token || ''; const cat = connOf(c);
   if (/\{key\}/.test(url)) { if (!token) { msgEl.textContent = '🔑 Paste your key in the Token box first.'; return; } url = url.replace('{key}', encodeURIComponent(token)); token = ''; }
   else if (token && cat.keyUrl) url = cat.keyUrl;
-  const item = { id: 'c' + Date.now().toString(36), name: c.name || new URL(url).hostname, url, token, tools: [], web: !!cat.web };
-  msgEl.textContent = `Connecting to ${item.name}…`;
-  try { await mcpConnect(item); item.err = ''; P.conn.push(item); plugSave(); msgEl.textContent = `✅ Connected to ${item.name}: ${item.tools.length} tools. Just ask OMEGA and it will use them when they fit.`; }
+  const item = { id: 'c' + Date.now().toString(36), name: c.name || new URL(url).hostname, url, token, tools: [], web: !!cat.web, ...(c.bridge || cat.bridge ? { bridge: true } : {}) };
+  if (item.bridge) P.conn = P.conn.filter(x => !x.bridge); // one PC at a time: a new pairing replaces the old one
+  msgEl.textContent = `Connecting to ${item.name}…`; let ok = false;
+  try { await mcpConnect(item); item.err = ''; P.conn.push(item); plugSave(); msgEl.textContent = item.bridge ? `✅ Connected to your PC (${item.tools.length} tools). Ask "what files are in my OMEGA folder on my PC". OMEGA asks you before every action.` : `✅ Connected to ${item.name}: ${item.tools.length} tools. Just ask OMEGA and it will use them when they fit.`; ok = true; }
   catch (e) { msgEl.textContent = `Couldn't connect to ${item.name}: ${e.message}`; }
-  renderPlugins();
+  renderPlugins(); return ok;
 }
 function renderAgent() {
   settings.allow = settings.allow || {};
   $('#agentOn').checked = settings.agent !== false;
   const al = Object.entries(settings.allow);
   $('#agentAllow').innerHTML = al.length ? al.map(([k, t]) => `<div class="plugrow"><span class="pic">✓</span><span class="ptx"><b>Always allowed</b><span>${esc(t)}</span></span><button type="button" data-unallow="${esc(k)}">Remove</button></div>`).join('') : '<p class="hint">Nothing is always-allowed. OMEGA will ask every time.</p>';
+  const pc = plugSettings().conn.find(c => c.bridge); $('#pcBox').hidden = !pc;
   const L = store.get('agentLog', []).slice(-20).reverse();
   $('#agentLog').innerHTML = L.length ? L.map(x => `<li>${esc(new Date(x.t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}: ${esc(x.what)} · <b>${esc(x.result)}</b></li>`).join('') : '<li>Nothing yet.</li>';
 }
@@ -1159,6 +1185,8 @@ function wirePlugins() {
   $('#agentOn').onchange = e => { settings.agent = e.target.checked; plugSave(); };
   $('#agentAllow').onclick = e => { const b = e.target.closest('[data-unallow]'); if (!b) return; delete settings.allow[b.dataset.unallow]; plugSave(); renderAgent(); };
   $('#agentClear').onclick = () => { store.set('agentLog', []); renderAgent(); };
+  $('#pcStop').onclick = () => bridgeStopAll($('#pcMsg'));
+  $('#pcLog').onclick = async () => { const c = bridgeConn(); if (!c) return; $('#pcMsg').textContent = 'Asking your PC…'; try { const r = await mcpRPC(c, 'omega/log', {}); $('#pcMsg').textContent = ''; $('#pcLogList').innerHTML = (r.lines || []).slice(-25).reverse().map(l => `<li>${esc(l)}</li>`).join('') || '<li>Nothing yet.</li>'; } catch (e) { $('#pcMsg').textContent = `Couldn't reach your PC (${clip(e.message, 60)}).`; } };
   $('#openPlug').onclick = () => { $('#connMsg').textContent = ''; $('#plugSearch').value = ''; openSheet('#plugSheet'); renderPlugins(); };
   $('#plugBuiltin').onchange = e => { const k = e.target.dataset.tool; if (!k) return; settings.toolsOff[k] = !e.target.checked; plugSave(); };
   const togglePlug = id => { const P = plugSettings(); P.on = P.on.includes(id) ? P.on.filter(x => x !== id) : [...P.on, id]; plugSave(); };
@@ -1173,7 +1201,7 @@ function wirePlugins() {
   };
   $('#connCatalog').onclick = e => {
     const g = e.target.closest('[data-keygo]');
-    if (g) { const c = CONNECTOR_CATALOG[+g.dataset.keygo], v = g.previousElementSibling.value.trim(); if (!v) { $('#connMsg').textContent = c.manual ? 'Paste the address first.' : '🔑 Paste your key first.'; return; } if (c.manual && !/^https:\/\//i.test(v)) { $('#connMsg').textContent = 'The address starts with https://'; return; } addConnector(c.manual ? { name: c.name, url: v } : { ...c, token: v }, $('#connMsg')); return; }
+    if (g) { const c = CONNECTOR_CATALOG[+g.dataset.keygo], v = g.previousElementSibling.value.trim(); if (!v) { $('#connMsg').textContent = c.bridge ? 'Paste the pairing link from your PC first.' : c.manual ? 'Paste the address first.' : '🔑 Paste your key first.'; return; } if (c.bridge) { const pc = bridgePairing(v); if (!pc) { $('#connMsg').textContent = 'That is not an OMEGA Bridge pairing link. Copy the whole link from the black window on your PC.'; return; } addConnector(pc, $('#connMsg')); return; } if (c.manual && !/^https:\/\//i.test(v)) { $('#connMsg').textContent = 'The address starts with https://'; return; } addConnector(c.manual ? { name: c.name, url: v } : { ...c, token: v }, $('#connMsg')); return; }
     const b = e.target.closest('[data-addconn]'); if (!b) return; const c = CONNECTOR_CATALOG[+b.dataset.addconn];
     if (c.needsKey) { const kb = b.closest('.plugrow').querySelector('.keybox'); kb.hidden = !kb.hidden; if (!kb.hidden) kb.querySelector('input').focus(); $('#connName').value = c.name; $('#connUrl').value = c.url; $('#connMsg').textContent = ''; return; }
     addConnector(c, $('#connMsg'));
@@ -1807,7 +1835,7 @@ const CLOUD_MODELS = {
   openai: ['gpt-5.5-mini', 'gpt-5-mini', 'gpt-4.1-mini', 'gpt-4o-mini'],
   cerebras: ['gpt-oss-120b', 'qwen-3-235b-a22b-instruct-2507', 'llama-3.3-70b'],
 };
-let cloudCoolUntil = 0; // after a "too many requests" from the free brain, let the phone brain answer for a bit
+let cloudCoolUntil = 0, cloudCoolKnown = false; // after a "too many requests" from the free brain, let the phone brain answer for a bit
 let cloudAbort = null; const cloudAborts = new Set();
 // ---------------- OMEGA tests the apps and games it makes (like a developer would) ----------------
 // Runs the app in a hidden, locked-down frame, taps its buttons and the screen, and collects any errors.
@@ -2060,7 +2088,7 @@ async function cloudChatLong(messages, o) {
     let raw;
     if (!parts) raw = await cloudChatOnce(msgs, oo);
     else { // a later part failed (busy): wait and try again, and if it still fails keep what we have
-      try { raw = await cloudChatOnce(msgs, oo); } catch (e) { if (stopFlag) break; await sleep(10000); cloudCoolUntil = 0; try { raw = await cloudChatOnce(msgs, oo); } catch (e2) { break; } }
+      try { raw = await cloudChatOnce(msgs, oo); } catch (e) { if (stopFlag) break; await sleep(retryDelay(e, 10000)); cloudCoolUntil = 0; try { raw = await cloudChatOnce(msgs, oo); } catch (e2) { break; } }
     }
     o.got = true; o.finish = oo.finish; o.model = oo.model || o.model; if (o._out) { o._out.got = true; o._out.model = o.model; }
     if (stopFlag) return (thoughts ? '<think>' + thoughts + '</think>' : '') + all;
@@ -2086,13 +2114,23 @@ function glue(a, b) {
   if (a.endsWith('\n')) b = b.replace(/^\n+/, '');
   return a + b;
 }
+// how long the cloud said to wait before asking again (seconds, 0 = it didn't say). Waiting exactly that long beats a fixed guess.
+function retryWait(header, j, msg) {
+  let w = 0; const h = String(header || '').trim();
+  if (/^\d+(\.\d+)?$/.test(h)) w = +h; else if (h) { const t = Date.parse(h); if (t) w = (t - Date.now()) / 1000; }
+  const e = j && (j.error && typeof j.error === 'object' ? j.error : j) || {};
+  if (!w) w = +(e.retryAfterSeconds || e.retry_after || e.retryAfter || (j && (j.retryAfterSeconds || j.retry_after || j.retryAfter))) || 0;
+  if (!w) { const m = String(msg || e.message || '').match(/(?:try again|retry|wait)[^0-9]{0,20}(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|sec|seconds?|m|min|minutes?)\b/i); if (m) w = +m[1] * (/^ms|^milli/i.test(m[2]) ? 0.001 : /^m(in)?/i.test(m[2]) && !/^ms/i.test(m[2]) ? 60 : 1); }
+  return w > 0 ? Math.min(Math.max(w, 0.3), 60) : 0;
+}
+const retryDelay = (e, dflt) => e && e.retryAfter ? Math.min(e.retryAfter * 1000 + 250, 20000) : dflt;
 async function cloudChatOnce(messages, o) {
   const ctl = new AbortController(); cloudAbort = ctl; cloudAborts.add(ctl); const sig = ctl.signal; // each call has its own stop switch (team mode runs several at once)
   const t = setTimeout(() => ctl.abort(), 120000);
   const KEY = o.key != null ? o.key : curKey(); // team mode passes the key; otherwise the key being tried now
   try {
     const prov = o.key != null ? keyProvider(o.key) : cloudProvider();
-    if (prov === 'free' && !hubUp() && Date.now() < cloudCoolUntil) throw new Error('free cloud brain is busy, try again in a minute');
+    if (prov === 'free' && !hubUp() && Date.now() < cloudCoolUntil) throw Object.assign(new Error('free cloud brain is busy, try again in a minute'), cloudCoolKnown ? { retryAfter: (cloudCoolUntil - Date.now()) / 1000 } : {});
     const free = prov === 'free';
     const busyNote = setTimeout(() => { if (o.ui && !o.got) o.ui.wt.textContent = '☁️ The free cloud brain is busy, your answer is on the way…'; }, 9000);
     const textOnly = ms => ms.map(m => ({ role: m.role, content: typeof m.content === 'string' ? m.content : m.content.filter(p => p.type === 'text').map(p => p.text).join('\n') }));
@@ -2144,8 +2182,8 @@ async function cloudChatOnce(messages, o) {
     }
     if (r.ok && used && CLOUD_MODELS[prov]) store.set('cloudOk_' + prov, used);
     clearTimeout(busyNote);
-    if (free && !hubName && !o.bg && (r.status === 429 || r.status === 402)) cloudCoolUntil = Date.now() + 45000; // the free cloud's per-minute limit: let the phone brain answer for a bit
-    if (!r.ok) { let m = 'HTTP ' + r.status; try { const j = await r.json(); m = (j.error && j.error.message) || m; } catch (_) { } if (r.status === 401 || r.status === 403) m = 'the cloud key is not valid'; if (r.status === 402 && free) m = 'the free cloud is busy right now'; if (r.status === 429) m = 'free limit reached for now'; throw new Error(m); }
+    if (free && !hubName && !o.bg && (r.status === 429 || r.status === 402)) { cloudCoolUntil = Date.now() + 45000; cloudCoolKnown = false; } // the free cloud's per-minute limit: let the phone brain answer for a bit
+    if (!r.ok) { let m = 'HTTP ' + r.status, wait = 0; const ra = r.headers.get('retry-after'); try { const j = await r.json(); m = (j.error && j.error.message) || j.message || m; wait = retryWait(ra, j, m); } catch (_) { wait = retryWait(ra, null, ''); } if (r.status === 401 || r.status === 403) m = 'the cloud key is not valid'; if (r.status === 402 && free) m = 'the free cloud is busy right now'; if (r.status === 429) m = 'free limit reached for now'; if ((r.status === 429 || r.status === 402) && wait && free && !hubName && !o.bg) { cloudCoolUntil = Date.now() + wait * 1000; cloudCoolKnown = true; } throw Object.assign(new Error(m), wait ? { retryAfter: wait } : {}); }
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', text = '', reason = '', model = '', inThought = false;
     while (true) {
       const { done, value } = await rd.read(); if (done) break;
@@ -2211,7 +2249,9 @@ async function answerInCloud(text, live, att, ui, turn, media = []) {
 const AGENT_WHEN = /^(?:hey |yo |ok |omega,? )*agent\b[:,]?\s+\S|\b(use your tools|step by step using (the )?(web|internet|tools)|work (it|this) out step by step|look (it|this|that) up and then|research .{3,80} (and|then) (compare|pick|make|write|tell)|(go to|open|visit|check) (https?:\/\/)?[\w-]+(\.[\w-]+)*\.(com|org|net|io|dev|app|gov|edu|co|ai)\b\S* and)\b/i;
 const AGENT_RISKY_WORDS = new Set('delete remove erase drop destroy overwrite send post publish tweet reply email buy order purchase pay checkout book reserve install uninstall upgrade update transfer create write edit modify move rename cancel subscribe run exec execute shell kill'.split(' '));
 const agentRisky = name => String(name).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).some(w => AGENT_RISKY_WORDS.has(w));
-const agentWanted = text => settings.agent !== false && AGENT_WHEN.test(text);
+const PC_WHEN = /\b(my (pc|computer|laptop|desktop computer)|on (the|my) (pc|computer|laptop)|(my|the) (desktop|documents|downloads|omega) folder|(in|from|on) my (files|folders?|desktop|documents|downloads)|screenshot (of )?(my|the) (screen|pc|computer|desktop)|what'?s on my (screen|pc|computer)|(take|grab) a screenshot)\b/i;
+const bridgeConn = () => plugSettings().conn.find(c => c.bridge);
+const agentWanted = text => settings.agent !== false && (AGENT_WHEN.test(text) || (!!bridgeConn() && PC_WHEN.test(text)));
 const agentLogAdd = (what, result) => { const L = store.get('agentLog', []); L.push({ t: Date.now(), what: clip(what, 160), result }); store.set('agentLog', L.slice(-100)); };
 const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
 // the permission card: resolves 'once' | 'always' | 'deny'. Nothing is ever approved without a tap (saved "Always allow" was a tap too).
@@ -2236,6 +2276,47 @@ function askPermission(ui, p) {
     ui.ans.before(card); toBottom();
   });
 }
+// ---- OMEGA Bridge (your PC): every tool call needs a fresh one-time approval, which OMEGA only asks for after you tap Allow ----
+const BRIDGE_SAY = { list_allowed_folders: 'See which PC folders OMEGA may look at', list_files: 'List the files in a folder', read_file: 'Read a file', search_files: 'Search your files by name', screenshot: 'Take a screenshot of your PC screen' };
+function bridgePairing(v) {
+  try {
+    const code = String(v).trim().replace(/^.*#bridge=/, '').replace(/[^\w-]/g, ''); if (code.length < 40) return null;
+    const j = JSON.parse(decodeURIComponent(escape(atob(code.replace(/-/g, '+').replace(/_/g, '/')))));
+    if (!j || typeof j.u !== 'string' || typeof j.s !== 'string' || j.s.length < 40 || !/^(https:\/\/[\w.-]+(:\d+)?|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)\/mcp$/.test(j.u)) return null;
+    return { name: 'My PC', url: j.u, token: j.s, bridge: true };
+  } catch (e) { return null; }
+}
+async function bridgeCall(c, name, args) {
+  if (!(c.id in mcpSid)) await mcpConnect(c);
+  const ap = await mcpRPC(c, 'omega/approve', { name, arguments: args }); // the bridge refuses any call without this one-time approval
+  const r = await mcpRPC(c, 'tools/call', { name, arguments: args, _meta: { 'omega/approval': ap.approval } });
+  const txt = (r.content || []).filter(p => p.type === 'text').map(p => p.text).join('\n');
+  if (r.isError) throw new Error(clip(txt || 'the PC said no', 120));
+  const shots = (r.content || []).filter(p => p.type === 'image' && /^image\/(png|jpeg|gif|webp)$/.test(p.mimeType) && typeof p.data === 'string').map(p => `data:${p.mimeType};base64,${p.data}`).slice(0, 2);
+  let seen = '';
+  if (shots.length) { // a key that can see describes it; otherwise be honest that nobody looked at the pixels
+    const seer = usableKeys().find(k => SEES(keyProvider(k)) && !(keyCool[k] > Date.now()));
+    if (seer) try { seen = thinkStrip(await cloudChat([{ role: 'user', content: [{ type: 'text', text: 'This picture is from my PC (' + clip(txt, 200) + '). Describe what it shows in 2-4 short lines: apps and windows open, text you can read, anything important.' }, ...shots.map(u => ({ type: 'image_url', image_url: { url: u } }))] }], { maxTokens: 400, temperature: 0.2, bg: true, onText: () => { } })).trim(); } catch (e) { }
+    seen = seen ? `\nWHAT IT SHOWS (${keyName(seer)} looked at it just now):\n${clip(seen, 1500)}` : '\n(The picture is shown to Kevin under the answer. Nobody looked at the pixels: no saved key can see pictures, so do not describe it, just say it is shown below.)';
+  }
+  return { label: 'My PC', text: `YOUR PC (OMEGA Bridge), ${name}:\n` + clip(txt, 6000) + seen, sources: [], shots };
+}
+function showShots(ui, shots) { // shown live under the answer, never saved in your chats (they can be big and private)
+  let d = ui.el.querySelector('.pcshots'); if (!d) { d = document.createElement('div'); d.className = 'pagepics pcshots'; ui.ans.after(d); }
+  for (const u of shots) { const im = new Image(); im.src = u; im.alt = 'From your PC'; im.onclick = () => window.open(u, '_blank'); d.appendChild(im); }
+}
+async function bridgeStopAll(msgEl) {
+  const L = plugSettings().conn.filter(c => c.bridge); if (!L.length) { msgEl.textContent = 'No PC is connected.'; return; }
+  for (const c of L) try { await mcpRPC(c, 'omega/stop', {}); msgEl.textContent = '⛔ Stopped. Your PC now refuses everything until you restart OMEGA Bridge on it.'; agentLogAdd('Stop everything on your PC', 'stopped'); } catch (e) { msgEl.textContent = `Couldn't reach your PC (${clip(e.message, 60)}). Close the OMEGA Bridge window on the PC to be sure.`; }
+  renderAgent();
+}
+async function bridgePairFromLink() { // opened from the QR code on your PC: omega/#bridge=...
+  if (!/^#bridge=/.test(location.hash)) return;
+  const pc = bridgePairing(location.hash); try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { }
+  if (!pc) { alert('That pairing link is broken. Scan the QR code on your PC again.'); return; }
+  if (!confirm('Connect OMEGA Bridge on your PC?\n\nOMEGA will be able to look at the folders you allowed on your PC and take screenshots, but only after you tap Allow each time.')) return;
+  const box = $('#connMsg'); if (await addConnector(pc, box)) { openSheet('#plugSheet'); renderPlugins(); $('#connMsg').textContent = box.textContent; } else alert(box.textContent || "Couldn't reach your PC. Is OMEGA Bridge still running there?");
+}
 function agentTools() {
   const P = plugSettings(), T = [];
   T.push({ name: 'web_search', args: '{"query":"search words"}', desc: 'search the internet (results + short snippets)', label: a => `🔎 Searching the web for "${clip(a.query, 50)}"`, run: a => toolWeb(String(a.query || '')) });
@@ -2248,6 +2329,9 @@ function agentTools() {
   for (const p of PLUGINS.filter(p => P.on.includes(p.id) && p.id !== 'trivia')) T.push({ name: 'plugin_' + p.id, args: '{"ask":"the question in plain words"}', desc: p.desc, label: () => `${p.icon} Using ${p.name}`, run: a => p.run(String(a.ask || '')) });
   for (const c of P.conn.filter(c => !c.web)) for (const t of (c.tools || []).filter(t => !(connOf(c).hide && connOf(c).hide.test(t.name))).slice(0, 12)) {
     const risky = agentRisky(t.name);
+    if (c.bridge) { T.push({ name: ('pc__' + t.name).slice(0, 64), args: JSON.stringify(shortSchema(t.schema).args), desc: clip(`your PC (OMEGA Bridge): ${t.description}`, 200), label: a => `💻 ${BRIDGE_SAY[t.name] || 'Using your PC (' + t.name + ')'}${a && a.path ? ': ' + clip(a.path, 40) : a && a.name ? ': ' + clip(a.name, 30) : ''}`,
+      perm: a => ({ key: `pc:${t.name}`, risky, title: `${BRIDGE_SAY[t.name] ? BRIDGE_SAY[t.name].toLowerCase() : 'use ' + t.name} on your PC`, detail: Object.keys(a || {}).length ? clip(JSON.stringify(a), 240) : '' }),
+      run: a => bridgeCall(c, t.name, a || {}) }); continue; }
     T.push({ name: (c.name.replace(/[^\w]+/g, '_') + '__' + t.name).slice(0, 64), args: JSON.stringify(shortSchema(t.schema).args), desc: clip(`${c.name}: ${t.description}`, 200), label: () => `🧩 Using ${c.name} (${t.name})`,
       perm: a => ({ key: `tool:${c.name}:${t.name}`, risky, title: `use ${c.name} → ${t.name}`, detail: Object.keys(a || {}).length ? clip(JSON.stringify(a), 240) : '' }),
       run: async a => ({ label: c.name, text: `${c.name.toUpperCase()} CONNECTOR, tool ${t.name}:\n` + clip(await mcpCall(c, t.name, a || {}), 5000), sources: [] }) });
@@ -2286,16 +2370,17 @@ async function agentRun(text, ui, turn) {
       if (ok === 'deny') { step(ui, `⛔ Skipped: ${p.title}`); obs.push({ call, text: 'The user said NO to this. Do not do it or ask again.' }); if (stopFlag) break; continue; }
     }
     step(ui, t.label(args)); ui.wt.textContent = j.say ? '🤖 ' + clip(j.say, 80) : t.label(args);
-    try { const r = await Promise.race([t.run(args), sleep(30000).then(() => { throw new Error('took too long'); })]); obs.push({ call, text: r.text }); (r.sources || []).forEach(s => turn.sources.push(s)); if (r.url && r.images) { if (chat) chat.lastPage = r.url; if (r.images.length && !turn.pics) turn.pics = r.images.slice(0, 4); } step(ui, `✓ ${r.label || t.name} done`); if (t.perm) agentLogAdd(t.label(args), 'done'); }
+    try { const r = await Promise.race([t.run(args), sleep(30000).then(() => { throw new Error('took too long'); })]); obs.push({ call, text: r.text }); (r.sources || []).forEach(s => turn.sources.push(s)); if (r.url && r.images) { if (chat) chat.lastPage = r.url; if (r.images.length && !turn.pics) turn.pics = r.images.slice(0, 4); } if (r.shots && r.shots.length) showShots(ui, r.shots); step(ui, `✓ ${r.label || t.name} done`); if (t.perm) agentLogAdd(t.label(args), 'done'); }
     catch (e) { obs.push({ call, text: 'FAILED: ' + clip(e.message, 120) }); step(ui, `⚠️ ${t.name} didn't work (${clip(e.message, 40)})`); if (t.perm) agentLogAdd(t.label(args), 'failed: ' + clip(e.message, 60)); }
   }
   if (stopFlag) { turn.text = obs.length ? 'Stopped. Here is what I had found so far:\n\n' + obs.map(o => clip(o.text, 600)).join('\n\n') : '(stopped)'; render(ui.ans, turn.text); return true; }
   const live = obs.length ? `AGENT RESULTS (you ran these steps just now for the task "${clip(task, 200)}"):\n\n` + obs.map((o, k) => `Step ${k + 1}: ${o.call}\n${clip(o.text, 3000)}`).join('\n\n') : '';
   step(ui, '✍️ Writing the answer');
   let ok = false;
+  let lastE = null;
   for (let i = 0; i < 4 && !ok && !stopFlag; i++) { // the free cloud allows only so many calls a minute: keep trying by itself (Kevin never asks twice)
-    if (i) { ui.wt.textContent = `☁️ The free cloud brain is busy. Still trying for you (${i}/3)…`; await sleep(5000 * i); cloudCoolUntil = 0; if (stopFlag) break; }
-    try { await answerInCloud(task || text, i < 2 ? live : clip(live, 6000), null, ui, turn); ok = true; } catch (e) { }
+    if (i) { ui.wt.textContent = `☁️ The free cloud brain is busy. Still trying for you (${i}/3)…`; await sleep(retryDelay(lastE, 5000 * i)); cloudCoolUntil = 0; if (stopFlag) break; }
+    try { await answerInCloud(task || text, i < 2 ? live : clip(live, 6000), null, ui, turn); ok = true; } catch (e) { lastE = e; }
   }
   if (!ok) { if (stopFlag) { turn.text = turn.text || '(stopped)'; render(ui.ans, turn.text); return true; } turn.text = obs.length ? "The cloud brain is busy, so here's exactly what I found:\n\n" + obs.map(o => clip(o.text, 900)).join('\n\n') : 'The cloud brain is busy right now and I could not finish the steps.'; render(ui.ans, turn.text); }
   return true;
@@ -2488,7 +2573,8 @@ async function send(opts = {}) {
     if (/^(what'?s|whats|what is|what was|what'?s|do you know|do you remember|remember|you remember|tell me)\s+my name\b|^who am i\b|\bwhat(?:'?s| is| was) my name\b/i.test(text) && profile.name) { turn.text = `Your name is ${profile.name}.`; render(ui.ans, turn.text); return; }
     // "what can you do?": a real list of OMEGA's abilities (the brain itself doesn't know them)
     if (!att && /^(?:yo |hey |so |ok |omega,? )*(?:what can (?:you|omega) do|what (?:are|r) (?:your|omega'?s) (?:features|abilities|skills)|what do you do|how do i use (?:you|omega|this)|help|what can i (?:ask|do with) (?:you|omega|this))\??$/i.test(text.trim())) {
-      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Browse**: say \"go to espn.com\" or paste a link and I read the page for you and show its pictures. Ask \"what's in the pictures on it?\" and I describe them.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Then just say what to change (\"make the button blue\"): I change only those lines and show you what changed, with Undo. Tap Download to save it. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
+      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\" or \"take a screenshot of my PC\". OMEGA asks before every action.
+- **Browse**: say \"go to espn.com\" or paste a link and I read the page for you and show its pictures. Ask \"what's in the pictures on it?\" and I describe them.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Then just say what to change (\"make the button blue\"): I change only those lines and show you what changed, with Undo. Tap Download to save it. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
       render(ui.ans, turn.text); return;
     }
     const pic = att ? null : pictureRequest(text);
@@ -2567,11 +2653,12 @@ async function send(opts = {}) {
         // no phone brain downloaded yet: wait a moment and ask the free cloud again instead of giving up
         if (!engine && !loading && !(await isCached(modelOf(settings.model)).catch(() => false))) {
           // keep trying by itself (Kevin never wants to ask twice); each try sends a bit less so a "too big" request fits
+          let lastE = e;
           for (let i = 1; i <= 3 && !stopFlag; i++) {
             ui.work.hidden = false; ui.wt.textContent = `☁️ The free cloud brain is busy. Still trying for you (${i}/3)…`;
-            await sleep(4000 * i); cloudCoolUntil = 0;
+            await sleep(retryDelay(lastE, 4000 * i)); cloudCoolUntil = 0; // the cloud said how long to wait: wait exactly that, not a fixed 4-12 s
             if (stopFlag) break;
-            try { await answerInCloud(text, live ? clip(live, [9000, 6000, 3500][i - 1]) : live, att, ui, turn); return; } catch (e2) { }
+            try { await answerInCloud(text, live ? clip(live, [9000, 6000, 3500][i - 1]) : live, att, ui, turn); return; } catch (e2) { lastE = e2; }
           }
           if (stopFlag) { turn.text = turn.text || '(stopped)'; render(ui.ans, turn.text); return; }
         }
@@ -2910,7 +2997,7 @@ function applyTheme() {
 document.querySelectorAll('#themeSeg button').forEach(b => b.onclick = () => { settings.theme = b.dataset.theme; store.set('settings', settings); applyTheme(); });
 applyTheme();
 // ---------------- boot ----------------
-fillProfile(); renderFacts(); renderChats(); syncChips(); grow(); refreshWelcome(); wirePlugins();
+fillProfile(); renderFacts(); renderChats(); syncChips(); grow(); refreshWelcome(); wirePlugins(); bridgePairFromLink().catch(() => { });
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => { });
   // the multi-core brain needs the page to be served by the offline helper: reload once when it first takes over (never mid-answer)
