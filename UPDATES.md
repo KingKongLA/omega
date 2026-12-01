@@ -5,13 +5,14 @@
 - Everything stays free ($0), works on his iPhone (Safari), and no keys ever go in this repo.
 - **Look and feel like ChatGPT / Apple, not "AI-made".** Apple system font, neutral greys, iOS blue, iOS bottom sheets, no emoji in status lines. Clean and plain: no emoji on buttons (simple line icons), no big logo tiles or heavy cards, quiet colors, one accent used sparingly. Every new screen must match this.
 
-## Dec 1, 2026, 9:40 AM (LA) – 3.26.0 (OMEGA Bridge 0.3)
+## Dec 1, 2026, 9:40 AM (LA) – 3.26.0 / 3.26.1 (OMEGA Bridge 0.3)
 - OMEGA Bridge 0.3 (step 5 of "OMEGA uses your PC"): OMEGA can now **use a real browser window on your PC**. Ask "open youtube.com in my browser on my PC and search lofi". OMEGA opens the page, reads it, sends you a picture of it, and can click and type for you.
 - Opening a page asks **Allow once** (or Always allow). Clicking and typing ask **Allow once** and **"Are you sure?"** every time, and the card shows exactly what will be clicked or typed and on which page. Your PC refuses clicks and typing without that second yes.
 - Safe by design: it's Microsoft Edge in its own separate window (your normal logins and passwords are never touched), it never opens addresses inside your PC or home network (not even after a sneaky redirect), it never types passwords, codes or card numbers, and **Stop everything** closes it. Only the newest picture of the page is shown, so the chat doesn't fill up.
 - It's an optional free add-on: when you start the bridge, the black window asks "Install the free browser add-on now?" Type Y.
 - New free plug-in, already on: 🪂 **Fortnite**: today's item shop with V-Bucks prices and how long each item stays ("what's in the fortnite shop"), "is Peely in the shop" (and what the skin is if it's not), and the latest Fortnite news ("any fortnite news").
 - Faster: when you ask the agent about a website ("agent: what's the top story on nasa.gov", "open espn.com in my browser on my PC"), OMEGA now does the first step (read or open that site) right away instead of first asking the AI what to do. The real free cloud took 5.4 s for that planning call; the first card now shows in about 0.01 s, and there is one AI call less per task (2 → 1 for a simple read).
+- 3.26.1 (found on the live site): "is Peely in the shop" described Peely Whip (a back bling) instead of the Peely outfit. Now OMEGA looks for the exact name first.
 - Faster: the Fortnite shop is big (1.3 MB), so OMEGA keeps it until it changes (once a day, 4 PM LA time). 2nd shop question: 1 download → 0.
 - Tests: new browserctl.js (37 checks, a real headless browser + the real bridge, tries to break it) and fortnite.js (13 checks); agent.js has 3 new checks; bridge.js now tests the core tools without the browser add-on. All 34 tests pass, 0 failures.
 

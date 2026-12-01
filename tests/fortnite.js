@@ -22,7 +22,7 @@ const p = require('puppeteer-core');
   pg.on('request', async r => { const u = r.url();
     if (/fortnite-api\.com\/v2\/shop/.test(u)) { shopCalls.push(u); await new Promise(res => setTimeout(res, 700)); /* real: 1.27 MB, ~0.7 s on a fast connection */ return r.respond({ status: 200, contentType: 'application/json', headers: H, body: JSON.stringify(SHOP) }); }
     if (/fortnite-api\.com\/v2\/news\/br/.test(u)) { newsCalls.push(u); return r.respond({ status: 200, contentType: 'application/json', headers: H, body: JSON.stringify(NEWS) }); }
-    if (/fortnite-api\.com\/v2\/cosmetics\/br\/search/.test(u)) { search.push(decodeURIComponent((u.match(/name=([^&]+)/) || [])[1] || '')); return /peely/i.test(u) ? r.respond({ status: 200, contentType: 'application/json', headers: H, body: JSON.stringify({ status: 200, data: { name: 'Peely', type: { displayValue: 'Outfit' }, rarity: { displayValue: 'Epic' }, set: { value: 'Banana Bunch' }, introduction: { text: 'Introduced in Chapter 1, Season 8.' } } }) }) : r.respond({ status: 404, contentType: 'application/json', headers: H, body: '{"status":404,"error":"no matches"}' }); }
+    if (/fortnite-api\.com\/v2\/cosmetics\/br\/search/.test(u)) { search.push(decodeURIComponent((u.match(/name=([^&]+)/) || [])[1] || '')); if (/matchMethod/.test(u)) return r.respond({ status: 200, contentType: 'application/json', headers: H, body: JSON.stringify({ status: 200, data: { name: 'Peely Whip', type: { displayValue: 'Back Bling' }, rarity: { displayValue: 'Uncommon' } } }) }); /* live 3.26.0 bug: "contains" found Peely Whip */ return /peely/i.test(u) ? r.respond({ status: 200, contentType: 'application/json', headers: H, body: JSON.stringify({ status: 200, data: { name: 'Peely', type: { displayValue: 'Outfit' }, rarity: { displayValue: 'Epic' }, set: { value: 'Banana Bunch' }, introduction: { text: 'Introduced in Chapter 1, Season 8.' } } }) }) : r.respond({ status: 404, contentType: 'application/json', headers: H, body: '{"status":404,"error":"no matches"}' }); }
     if (/pollinations/.test(u) && r.method() === 'OPTIONS') return r.respond({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
     if (/pollinations/.test(u) && r.method() === 'POST') { const body = JSON.parse(r.postData() || '{}'); const sys = body.messages[0].content || ''; const last = body.messages[body.messages.length - 1].content;
       if (/decide which of the user's tools|OMEGA's agent planner/.test(sys)) return r.respond({ status: 200, contentType: 'text/event-stream', headers: H, body: sse('{"calls":[]}') });
@@ -49,7 +49,7 @@ const p = require('puppeteer-core');
   // 3. a skin that is not in the shop: honest + what it is
   await type('is peely in the fortnite shop'); await waitIdle(); L = await live();
   check('not in the shop: says so, and what the skin is', /Peely is not in today's Fortnite shop/.test(L) && /Epic Outfit \(Banana Bunch set\)/.test(L) && /4 PM Pacific/.test(L), L);
-  check('looked up "peely" (not the extra words)', search[search.length - 1] === 'peely', search);
+  check('looked up exactly "peely" first (not the extra words, not Peely Whip)', search[0] === 'peely' && search.length === 1, search);
   // 4. news
   await type('any fortnite news? when is the live event'); await waitIdle(); L = await live();
   check('news: the in-game news titles', /Fortnite news right now/.test(L) && /Chapter End Event on Saturday, 12\/5/.test(L), L);

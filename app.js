@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.26.0';
+const VERSION = '3.26.1';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -1015,9 +1015,10 @@ const PLUGINS = [
       const E = shop.entries.filter(e => name(e) && e.finalPrice > 0);
       const want = cleanQuery(t).replace(/\b(fortnite|item|shop|today'?s?|todays|right now|now|currently|in|the|is|are|was|it|there|any|a|an|how much|much|does|do|cost|costs|price|prices|of|for|v-?bucks?|skins?|outfits?|bundles?|emotes?|back|available|what'?s|whats|what|show|me|tell|check|if|on|sale|still|get|buy|can|i)\b/gi, ' ').replace(/[?!.,"']/g, ' ').replace(/\s+/g, ' ').trim();
       if (want.length >= 3) { // "is Peely in the shop" / "how much is the Hatsune Miku bundle"
-        const w = want.toLowerCase(), hit = E.filter(e => name(e).toLowerCase().includes(w) || (e.brItems || []).some(b => b.name.toLowerCase().includes(w))).slice(0, 5);
+        const w = want.toLowerCase(), exact = e => name(e).toLowerCase() === w || (e.brItems || []).some(b => b.name.toLowerCase() === w) ? 0 : 1;
+        const hit = E.filter(e => name(e).toLowerCase().includes(w) || (e.brItems || []).some(b => b.name.toLowerCase().includes(w))).sort((a, b) => exact(a) - exact(b)).slice(0, 5);
         if (hit.length) { const card = `🪂 Yes, it's in today's Fortnite shop:\n` + hit.map(line).join('\n'); return { label: 'Fortnite', text: `FORTNITE ITEM SHOP (today, live; Kevin asked about "${want}", it IS in the shop):\n` + card, plain: card, sources: src }; }
-        const c = await fetchT(`https://fortnite-api.com/v2/cosmetics/br/search?name=${encodeURIComponent(want)}&matchMethod=contains`).catch(() => null), x = c && c.data;
+        const c = await fetchT(`https://fortnite-api.com/v2/cosmetics/br/search?name=${encodeURIComponent(want)}`).catch(() => null) || await fetchT(`https://fortnite-api.com/v2/cosmetics/br/search?name=${encodeURIComponent(want)}&matchMethod=starts`).catch(() => null), x = c && c.data; // the exact name first ("Peely", not "Peely Whip")
         const card = x ? `🪂 ${x.name} is not in today's Fortnite shop. It's ${/^[aeiou]/i.test(x.rarity.displayValue) ? 'an' : 'a'} ${x.rarity.displayValue} ${x.type.displayValue}${x.set && x.set.value ? ' (' + x.set.value + ' set)' : ''}${x.introduction ? ', ' + x.introduction.text.replace(/\.$/, '').toLowerCase() : ''}. The shop changes every day at 4 PM Pacific.` : `🪂 Nothing called "${want}" is in today's Fortnite shop (${E.length} items). The shop changes every day at 4 PM Pacific.`;
         return { label: 'Fortnite', text: `FORTNITE ITEM SHOP (today, live; Kevin asked about "${want}", it is NOT in today's shop):\n` + card, plain: card, sources: src };
       }
