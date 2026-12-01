@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.27.0';
+const VERSION = '3.28.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -141,12 +141,30 @@ function mdBlock(t) {
 const isWebLang = (lang, code) => /^(html|htm)$/.test(lang) || (!lang && /^\s*<(!doctype|html)/i.test(code));
 function appKind(code, text) { return /\b(game|flappy|snake|tetris|pong|score|jump|player|enemy)\b/i.test(code + ' ' + text) ? 'game' : 'app'; }
 function appTitle(code, kind) { const m = code.match(/<title>([^<]{1,60})<\/title>/i) || code.match(/<h1[^>]*>([^<]{1,60})<\/h1>/i); return m ? m[1].trim() : (kind === 'game' ? 'Your game' : 'Your app'); }
+// "Plan: a · b · c" at the very start of a Code mode answer (3.28.0)
+function planOf(text, live) {
+  const m = /^\s*(?:\*\*)?plan:?(?:\*\*)?:?[ \t]*([^\n]+)(?:\n|$)/i.exec(text);
+  if (!m || !(/```/.test(text) || live && document.querySelector('#codeChip') && document.querySelector('#codeChip').getAttribute('aria-pressed') === 'true')) return null;
+  const items = m[1].replace(/\*\*/g, '').split(/\s*(?:·|•|;|\||→|->)\s*|\s+\d[.)]\s+|^\d[.)]\s+/).map(x => x.trim().replace(/[.,]$/, '')).filter(x => x && x.length <= 70);
+  if (items.length < 2 || items.length > 6) return null;
+  const pre = text.slice(0, m.index + m[0].length), i = text.indexOf('```');
+  let rest = (i >= 0 ? text.slice(pre.length, i) : text.slice(pre.length)).split(m[0].trim()).join('\n\n'); // some free brains repeat the plan line
+  const seen = new Set(); rest = rest.split(/\n\s*\n/).filter(x => { const k = x.trim(); if (!k) return true; if (seen.has(k)) return false; seen.add(k); return true; }).join('\n\n');
+  return { items, rest: rest + (i >= 0 && !/\n$/.test(rest) ? '\n' : '') };
+}
 function render(el, text, live) {
   if (!el.id) el.id = 'x' + (++seq);
   text = String(text || '');
   const parts = text.split(/```([\w+#.-]*)[^\n]*\n?([\s\S]*?)(?:```|$)/);
   const openFence = live && ((text.match(/```/g) || []).length % 2 === 1); // a code block is still being written
   let h = '', k = 0;
+  const pl = planOf(text, live);
+  if (pl) { // Code mode's short plan, shown like Claude Code's to-do list: ticks itself off as the app gets written
+    const lines = parts.length > 2 ? String(parts[2] || '').split('\n').length : 0, done = pl.items.length && !openFence && parts.length > 2;
+    const nDone = done ? pl.items.length : parts.length > 2 ? Math.min(pl.items.length - 1, Math.floor(lines / 30) + 1) : 0;
+    h += `<div class="plan"><div class="planhd">Plan</div><ol>${pl.items.map((x, j) => `<li class="${j < nDone ? 'did' : j === nDone && live ? 'now' : 'todo'}">${esc(x)}</li>`).join('')}</ol></div>`;
+    parts[0] = pl.rest;
+  }
   for (let i = 0; i < parts.length; i += 3) {
     h += mdBlock(parts[i] || '');
     if (i + 2 < parts.length) {
@@ -1108,6 +1126,7 @@ const CONNECTOR_CATALOG = [
   { name: 'GTA 6 Guide', icon: '🎮', url: 'https://tipline.brainy.ae/mcp', desc: 'GTA 6 help: cheat codes, safe codes, missions, fastest cars, characters and places (unofficial guide, every fact has its source)', when: GTA6_WHEN, direct: true, max: 7000 },
   { name: 'OutfitMaker', icon: '👕', url: 'https://outfitmaker.ai/mcp', desc: 'What to wear: outfit ideas for today or tomorrow that fit the weather and where you\'re going (school, work, a date, a party…)', when: WEAR_WHEN, direct: true, hide: /about_outfitmaker|suggest_outfit/ },
   { name: 'Is it down?', icon: '🚦', url: 'https://whatsdownnow.com/mcp', desc: 'Is it down? Live status of 280 apps, games and sites (Instagram, TikTok, Discord, PlayStation, Xbox, Fortnite, ChatGPT, banks…) from their official status pages, a live check and user reports', when: { test: t => DOWN_WHEN.test(t) && !!downName(t) }, direct: true, hide: /alert|report_issue|request_service|check_stack/, max: 4000 },
+  { name: 'TikTok', icon: '🎵', url: 'https://viewoo.co/api/mcp', desc: 'Live TikTok numbers: any public account\'s followers, likes and bio, its newest videos with views, and its stories (read-only, no TikTok login)', when: { test: t => TIKTOK_WHEN.test(t) && !DOWN_WHEN.test(t) && !TIKTOK_MAKE.test(t) }, direct: true, hide: /resolve_url/, max: 5000 },
   { name: 'My PC', icon: '💻', url: '', bridge: true, needsKey: 'Start OMEGA Bridge on your Windows PC (free helper, see the guide in OMEGA\'s GitHub, folder bridge). Then scan the QR code it shows with your iPhone camera, or paste its pairing link here.', desc: 'OMEGA Bridge: look at files and the screen on your PC, save files, run commands and use a real browser there (open, click, type), only when you tap Allow (changes also ask "Are you sure?")' },
   { name: 'Zapier', icon: '⚡', url: '', needsKey: 'Go to mcp.zapier.com, make your MCP server, copy its address and paste it in the address box', desc: 'Connect 8,000+ apps (Gmail, Sheets, Calendar…) through your Zapier account', manual: true },
 ];
@@ -1180,6 +1199,33 @@ CONNECTOR_CATALOG.find(c => c.name === 'Is it down?').format = t => {
     return `${V[0]} ${o.name} ${V[1]}${o.checked_at ? ' (checked ' + new Date(o.checked_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + ')' : ''}.\n${off}${rep}${o.verdict === 'up' ? '\nIf it still won\'t load for you, it\'s probably your app, Wi-Fi or account: try closing the app or switching to cell data.' : ''}${o.status_url ? '\nMore: ' + o.status_url : ''}`;
   }
   if (Array.isArray(o.incidents)) return o.incidents.length ? '🚦 Recent problems:\n' + o.incidents.slice(0, 5).map(i => `• ${i.title || i.name || i.verdict || 'incident'}${i.started_at || i.at ? ' (' + niceTime(i.started_at || i.at) + ')' : ''}`).join('\n') : '';
+  return '';
+};
+// 3.28.0: TikTok (Viewoo, free, no key): real live numbers for public accounts, so OMEGA no longer has to say "I can't see TikTok"
+const TIKTOK_WHEN = /\btik ?toks?\b|tiktok\.com\/@/i;
+const TIKTOK_MAKE = /\b(make|write|create|build|code|give me|gimme|draft|edit|caption|hashtags?|script|ideas?|hook|trend(s|ing)? (for|to)|how (do|to|can) i|download|post (a|my)|go viral|algorithm|banned?|ban)\b/i;
+function tiktokUser(t) {
+  const s = String(t), m = s.match(/tiktok\.com\/@([\w.]{2,24})/i) || s.match(/(?:^|\s)@([A-Za-z0-9._]{2,24})\b/);
+  if (m) return m[1].replace(/\.+$/, '').toLowerCase();
+  const low = s.toLowerCase().replace(/[?!,"“”]/g, ' ').replace(/’/g, "'");
+  const STOP = /^(how|many|much|what|whats|what's|the|a|an|my|his|her|their|on|in|latest|newest|recent|last|new|top|most|followers?|likes?|views?|videos?|posts?|stories|story|profile|bio|account|does|did|is|has|have|get|show|me|check|see|look|up|who|whos|tik|tiktok|tiktoks|stats|of|for|from|by|about|any|i|you|your|it|this|that|today|now|right)$/;
+  const pats = [/\b(?:does|did|has|is)\s+([a-z0-9._]{2,24})\s+(?:have|got|get|posted?|on|verified)\b/, /\b([a-z0-9._]{2,24})'s\s+(?:tik ?tok|latest|newest|recent|last|new|followers|profile|bio|videos|stories|story)/, /\btik ?toks?\s+(?:videos?\s+|stories\s+|story\s+)?(?:from|by|of|for)\s+([a-z0-9._]{2,24})/, /\b(?:from|by|of|for|about)\s+([a-z0-9._]{2,24})\s+(?:on\s+)?tik ?tok\b/, /\b([a-z0-9._]{2,24})\s+(?:on\s+)?tik ?tok\b/, /\btik ?tok\s+(?:account|profile|page|user)?\s*([a-z0-9._]{2,24})\s*$/];
+  for (const p of pats) { const x = low.match(p); if (x && !STOP.test(x[1]) && /^[a-z0-9._]{2,24}$/.test(x[1])) return x[1]; }
+  return '';
+}
+CONNECTOR_CATALOG.find(c => c.name === 'TikTok').guess = t => {
+  const u = tiktokUser(t); if (!u) return null; // no clear @name: let the brain pick ("Charli D'Amelio" → charlidamelio)
+  const low = t.toLowerCase();
+  if (/\bstor(y|ies)\b/.test(low)) return { tool: 'list_stories', args: { username: u } };
+  if (/\b(videos?|posts?|latest|newest|recent|last|tik ?toks\b|uploads?|uploaded|posted|views|what('?s| is| did) .* (post|upload))/.test(low) && !/\bfollowers?\b/.test(low)) return { tool: 'list_videos', args: { username: u } };
+  return { tool: 'get_profile', args: { username: u } };
+};
+const bigN = n => typeof n !== 'number' ? '?' : n >= 1e9 ? (n / 1e9).toFixed(2).replace(/\.?0+$/, '') + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'K' : n.toLocaleString('en-US');
+CONNECTOR_CATALOG.find(c => c.name === 'TikTok').format = t => {
+  const o = jsonIn(t); if (!o) return '';
+  if (o.username && o.followerCount != null) return `🎵 ${o.nickname && o.nickname !== o.username ? o.nickname + ' (@' + o.username + ')' : '@' + o.username}${o.isVerified ? ' ✓ verified' : ''} on TikTok, live:\n• ${bigN(o.followerCount)} followers · ${bigN(o.heartCount)} likes · ${bigN(o.videoCount)} videos · follows ${bigN(o.followingCount)}${o.bio ? '\n• Bio: ' + clip(o.bio, 160) : ''}`;
+  if (Array.isArray(o.videos)) return o.videos.length ? `🎵 Newest TikToks from @${o.username || '?'}:\n` + o.videos.slice(0, 6).map(v => `• ${v.publishedAt ? shortDate(v.publishedAt) + ': ' : ''}${clip(String(v.caption || '(no caption)').replace(/\s+/g, ' ').trim(), 90)}${v.stats ? ` (${bigN(v.stats.playCount)} views, ${bigN(v.stats.diggCount)} likes)` : ''}`).join('\n') : `🎵 @${o.username || '?'} has no public videos right now.`;
+  if (Array.isArray(o.stories)) return o.stories.length ? `🎵 @${o.username || '?'} has ${o.stories.length} stor${o.stories.length > 1 ? 'ies' : 'y'} up right now (they last about 24 hours).` : `🎵 @${o.username || '?'} has no stories up right now.`;
   return '';
 };
 const fOfC = s => String(s).replace(/(-?\d+(?:\.\d+)?)\s?°C/g, (_, c) => `${Math.round(c * 9 / 5 + 32)}°F (${Math.round(c)}°C)`);
@@ -1652,7 +1698,7 @@ function systemPrompt(codeMode, hasLive) {
     f ? `Facts about ${name} (when ${name} asks about "my ...", answer with "your ..."):\n${f}` : '',
     l ? `Feedback ${name} gave you before (follow it):\n${l}` : '',
     (store.get('promptVariant', '') === 'b' ? 'Answer common-knowledge questions directly. If you really do not know something, say so instead of making it up.' : 'If you do not know something, say so instead of making it up.'),
-    codeMode ? 'CODING MODE: write complete, working code in fenced code blocks with a language tag (```html, ```javascript, ```python). For a game, app, website or anything visual: reply with ONE short sentence, then ONE complete self-contained ```html file (all CSS and JavaScript inside it, no outside files or images). It is played on a phone: fill the screen, and make taps/touches work (touchstart) as well as clicks and keys. Keep it simple so it is finished and works. Safe and legal by default: never put API keys, tokens or passwords in the code (if it needs a key, add a small box where the user pastes it, saved only on their device), no Google Fonts (use system fonts), no trackers or analytics, never save passwords, no home-made credit card forms (link to a Stripe/PayPal checkout), a sign-up form gets an "I am 13 or older" checkbox and a one-line privacy note, and a subscription price shows how it renews and how to cancel right next to the button. Websites also get a <title>, a meta description, a viewport tag, one <h1> and clear headings. Do not explain the code after it, and do not tell the user to save it to a file or open it in a browser: OMEGA shows a Play button for it. For plain scripts, JavaScript runs in a worker (use console.log).' : '',
+    codeMode ? 'CODING MODE: write complete, working code in fenced code blocks with a language tag (```html, ```javascript, ```python). For a game, app, website or anything visual: for a NEW one, start with one line "Plan: " and 3 or 4 tiny steps (2 to 5 words each) separated by " · " (like "Plan: Draw the board · Tap to drop pieces · Check for 4 in a row · Score and restart"); for a change to an existing one, no plan. Then ONE short sentence, then ONE complete self-contained ```html file (all CSS and JavaScript inside it, no outside files or images). It is played on a phone: fill the screen, and make taps/touches work (touchstart) as well as clicks and keys. Keep it simple so it is finished and works. Safe and legal by default: never put API keys, tokens or passwords in the code (if it needs a key, add a small box where the user pastes it, saved only on their device), no Google Fonts (use system fonts), no trackers or analytics, never save passwords, no home-made credit card forms (link to a Stripe/PayPal checkout), a sign-up form gets an "I am 13 or older" checkbox and a one-line privacy note, and a subscription price shows how it renews and how to cancel right next to the button. Websites also get a <title>, a meta description, a viewport tag, one <h1> and clear headings. Do not explain the code after it, and do not tell the user to save it to a file or open it in a browser: OMEGA shows a Play button for it. For plain scripts, JavaScript runs in a worker (use console.log).' : '',
   ].filter(Boolean).join('\n\n');
 }
 // questions about yourself ("what business do I run?"): hand the brain the matching saved facts right next to the question
@@ -2194,6 +2240,7 @@ async function testAndFix(ui, turn) {
 // Changing an app you already have ("make the button blue") no longer rewrites the whole file: the cloud brain sends only
 // the lines that change (SEARCH/REPLACE blocks, like Claude Code and Aider). Faster, and big apps no longer get cut off.
 const CODE_EDIT_WHEN = /\b(it|its|it's|this one|the (button|buttons|color|colors|background|text|title|font|game|app|page|player|score|speed|size|code|screen|layout)|bigger|smaller|change|fix|add|remove|delete|update|improve|instead|faster|slower|colou?rs?|rename|make (it|the|them|everything|all)|red|blue|green|yellow|orange|purple|pink|black|white|gr[ae]y|dark mode|light mode)\b/i;
+const CODE_BUILD = /\b(make|build|create|code|write|program|design|develop|add|change|fix|remove|delete|update|improve|turn|put|let|use|app|game|website|web ?site|page|tool|calculator|timer|tracker|button|screen|colou?r|bigger|smaller)\b/i;
 function isCodeEdit(text) {
   return !/^(?:please |can you |could you |now )?(write|create|build|code|generate|program)\b/i.test(text) && !/\b(a|an|another|new)\b[\w\s]{0,30}\b(app|game|calculator|website|site|page|tool|timer|script|program|function)\b/i.test(text) && CODE_EDIT_WHEN.test(text);
 }
@@ -2980,7 +3027,7 @@ async function send(opts = {}) {
     if (/^(what'?s|whats|what is|what was|what'?s|do you know|do you remember|remember|you remember|tell me)\s+my name\b|^who am i\b|\bwhat(?:'?s| is| was) my name\b/i.test(text) && profile.name) { turn.text = `Your name is ${profile.name}.`; render(ui.ans, turn.text); return; }
     // "what can you do?": a real list of OMEGA's abilities (the brain itself doesn't know them)
     if (!att && /^(?:yo |hey |so |ok |omega,? )*(?:what can (?:you|omega) do|what (?:are|r) (?:your|omega'?s) (?:features|abilities|skills)|what do you do|how do i use (?:you|omega|this)|help|what can i (?:ask|do with) (?:you|omega|this))\??$/i.test(text.trim())) {
-      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, 🪂 Fortnite item shop and news, 📜 on this day in history and famous birthdays, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, 🚦 Is it down? (is Instagram, PSN or Discord down right now), and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\", \"run node app.js on my PC\" or \"open youtube.com in my browser on my PC and search lofi\" (a real browser window: I open pages, click and type for you). I ask before every step, and saving, running, clicking or typing also asks \"Are you sure?\". OMEGA asks before every action.
+      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, 🪂 Fortnite item shop and news, 📜 on this day in history and famous birthdays, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, 🚦 Is it down? (is Instagram, PSN or Discord down right now), 🎵 TikTok (live followers and newest videos of any public account), and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\", \"run node app.js on my PC\" or \"open youtube.com in my browser on my PC and search lofi\" (a real browser window: I open pages, click and type for you). I ask before every step, and saving, running, clicking or typing also asks \"Are you sure?\". OMEGA asks before every action.
 - **Browse**: say \"go to espn.com\" or paste a link and I read the page for you and show its pictures. Ask \"what's in the pictures on it?\" and I describe them.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Then just say what to change (\"make the button blue\"): I change only those lines and show you what changed, with Undo. Tap Download to save it. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
       render(ui.ans, turn.text); return;
     }
@@ -2995,9 +3042,12 @@ async function send(opts = {}) {
     const P0 = plugSettings(), anyPlug = P0.on.length + P0.custom.length + P0.conn.length > 0;
     if ((settings.live || anyPlug) && !rem) {
       const aboutPast = /\b(you (said|told|gave|suggested|recommended|made|wrote|showed)( me)?|did you (say|tell|give|suggest|recommend|make|write|show)|we (talked|discussed|said|decided|planned|were talking)|(in|from) (the|our|another|other|that|my) (old |last )?(chat|convo|conversation)|last time (we|you|i))\b/i.test(text) && chats.length > 1; // about our old chats, not the internet
+      // 3.28.0: Code mode building or changing an app ("make a weather app", "make the button blue"): no web/plug-in lookups and no
+      // "which tool?" or "what do you mean?" brain calls first. They only slowed the build and stuffed live data into the code prompt.
+      const codeBuild = $('#codeChip').getAttribute('aria-pressed') === 'true' && !siteURL(text) && CODE_BUILD.test(text) && !/\b(search|look ?up|google|news about|latest news|what'?s the (price|score|weather|time))\b/i.test(text);
       let qtext = text;
-      if (navigator.onLine !== false && !att && !aboutPast && !(chat && chat.lastPage && PAGE_FOLLOW.test(text)) && isFollowUp(text)) { ui.work.hidden = false; ui.wt.textContent = 'Working out what you mean…'; qtext = await standaloneQuery(text, ui); }
-      const offlineish = navigator.onLine === false || att || aboutPast; // no internet (or a file to read): skip live info
+      if (navigator.onLine !== false && !att && !aboutPast && !codeBuild && !(chat && chat.lastPage && PAGE_FOLLOW.test(text)) && isFollowUp(text)) { ui.work.hidden = false; ui.wt.textContent = 'Working out what you mean…'; qtext = await standaloneQuery(text, ui); }
+      const offlineish = navigator.onLine === false || att || aboutPast || codeBuild; // no internet (or a file to read): skip live info
       const tools = offlineish || !settings.live ? [] : decideTools(qtext).filter(t => toolOn(t[0]));
       const started = new Map(), stepped = new Set(), q40 = clip(cleanQuery(qtext) || qtext, 48);
       const STEP = { weather: '🌤 Checking the weather', news: `📰 Reading the latest news about "${q40}"`, web: `🔎 Searching the web for "${q40}"`, wiki: `📚 Looking up "${q40}"`, sports: '🏟 Checking live scores on ESPN', stocks: '📈 Checking live stock prices', crypto: '🪙 Checking crypto prices', currency: '💱 Checking exchange rates', time: '🕒 Checking the time', read: '📖 Reading the page you sent', research: `🔬 Researching "${q40}": 3 searches, then reading the top pages` };
@@ -3025,7 +3075,7 @@ async function send(opts = {}) {
         const pg = ok.find(r => r.images && r.url); if (pg) { if (chat) chat.lastPage = pg.url; if (pg.images.length) turn.pics = pg.images.slice(0, 4); }
         live = ok.map(r => r.text).join('\n\n');
         if (qtext !== text) live = `(The user's follow-up "${clip(text, 160)}" was searched as: "${qtext}". Answer about that topic.)\n\n` + live;
-        if (SOCIAL.test(qtext + ' ' + prevUserText())) live += '\n\n(IMPORTANT: Instagram, TikTok, X and similar apps block outside tools from reading live profiles. The results above are search-engine copies and can be weeks or months old: follower counts, bios and posts may be out of date. Say that plainly, give what was found with that warning, and tell the user to open the profile in the app for the current numbers. Never invent current numbers.)';
+        if (SOCIAL.test(qtext + ' ' + prevUserText()) && !(ok.some(r => r.label === 'TikTok' && r.plain) && !/\b(instagram|insta|ig|twitter|x\.com|threads|facebook|fb|snapchat|snap|youtube|twitch)\b/i.test(qtext))) live += '\n\n(IMPORTANT: Instagram, TikTok, X and similar apps block outside tools from reading live profiles. The results above are search-engine copies and can be weeks or months old: follower counts, bios and posts may be out of date. Say that plainly, give what was found with that warning, and tell the user to open the profile in the app for the current numbers. Never invent current numbers.)';
         liveShown = ok.map(r => r.plain || r.text).join('\n\n');
         const cards = ok.filter(r => r.plain).map(r => r.plain);
         if (cards.length) { turn.live = cards.join('\n\n'); ui.live.textContent = turn.live; ui.live.hidden = false; }

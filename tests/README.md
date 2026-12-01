@@ -7,7 +7,7 @@ cd tests && npm install
 cd .. && python3 -m http.server 8766 &      # serve the site from the repo root
 cd tests
 node site_test.js http://localhost:8766/index.html   # main test: must say FAILS: 0
-for t in route ui ui2 xss st3 vunit team mem follow keys3 conn2 plugtest travel shopevents sportsplug cloud stop2 wolfram agent look codeedit browse bridge bridge2 lotsurf quick alertscoin tides selffix backup browserctl fortnite appsafety downday; do node $t.js http://localhost:8766/index.html; done
+for t in route ui ui2 xss st3 vunit team mem follow keys3 conn2 plugtest travel shopevents sportsplug cloud stop2 wolfram agent look codeedit browse bridge bridge2 lotsurf quick alertscoin tides selffix backup browserctl fortnite appsafety downday codeplan; do node $t.js http://localhost:8766/index.html; done
 ```
 
 - `bridge.js` starts the real OMEGA Bridge (bridge/omega-bridge.js) in a temp folder, attacks it (wrong secret, other sites, no or reused approvals, paths outside the allowed folders) and then pairs OMEGA with it. It needs no internet.
@@ -17,6 +17,7 @@ for t in route ui ui2 xss st3 vunit team mem follow keys3 conn2 plugtest travel 
 - `browserctl.js` (3.26.0) runs the real bridge with a real headless browser (Playwright, already on this test computer) on a tiny test website: clicking and typing need Allow once AND "Are you sure?", it never opens the bridge itself, home-network or file: addresses (also after a redirect), never types passwords or card numbers, and Stop everything closes it. Then OMEGA's cards for opening and typing.
 - `appsafety.js` (3.26.2) checks that every app Code mode makes gets the safety + legal check (secret keys taken out, Google Fonts and trackers removed, hard-coded or saved passwords, card forms, sign-up with no age box or privacy note, subscriptions with no renewal terms, websites with no description/h1 are sent to the fix loop) and that a normal game gets no false alarms.
 - `downday.js` (3.27.0) checks the Is it down? connector (WhatsDownNow, straight to get_status, no false alarms on "calm down" or "is the market down"), the On this day plug-in (Wikipedia), that menus and tracking links are dropped from pages OMEGA reads, and that nested lists in answers stay nested. All mocked.
+- `codeplan.js` (3.28.0) checks the TikTok connector (Viewoo, straight to the right tool, live numbers, no false alarms on "write a tiktok caption"), that Code mode builds skip web/plug-in lookups and the "which tool?" call (and still look things up for a real question), and that the short plan shows as a ticking to-do list (repeated plan lines shown once, plain answers starting with "Plan:" untouched). All mocked. `OLD=1 node codeplan.js <old site>` prints the old version's timing.
 - `fortnite.js` (3.26.0) checks the Fortnite plug-in (shop, "is X in the shop", news; mocked) and that the 1.3 MB shop is downloaded only once a day.
 - `tides.js` (3.24.0) checks the Tides plug-in (NOAA, mocked) and that places are remembered (no second place lookup).
 - Run them one at a time (ui.js and stop2.js share one Chrome profile).
