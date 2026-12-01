@@ -5,6 +5,14 @@
 - Everything stays free ($0), works on his iPhone (Safari), and no keys ever go in this repo.
 - **Look and feel like ChatGPT / Apple, not "AI-made".** Apple system font, neutral greys, iOS blue, iOS bottom sheets, no emoji in status lines. Clean and plain: no emoji on buttons (simple line icons), no big logo tiles or heavy cards, quiet colors, one accent used sparingly. Every new screen must match this.
 
+## Dec 1, 2026, 12:45 AM (LA) – 3.23.0
+- New free plug-in, already on: ⚠️ **Weather alerts** ("any weather alerts in LA?", "is there a flood warning in San Diego"). Official warnings, watches and advisories from the National Weather Service, worst first, with what each one means and until when. Says "no alerts" plainly when there are none, and is honest outside the US. (Today LA really has a Wind Advisory and a Flood Watch.)
+- New free connector: 🪙 **CoinGecko** (no key). Trending coins, biggest gainers and losers, crypto news, the whole crypto market, and side-by-side comparisons ("btc vs eth"). Shows a clean list even when the brain is busy. ☰ → Plug-ins → Add more → Add on CoinGecko.
+- Faster: OMEGA now opens the line to the AI brain while you type (and when the app opens), so your question doesn't wait for the "handshake". Test: connecting took about 450 ms before, about 45 ms now, every first question.
+- More like Claude: OMEGA now matches your tone when you write casually, gives a clear pick first on "should I / is it worth it" questions, always gives a reason with a guess, and stops using long dashes (—), which look AI-made. Same 8 test questions: dashes 7 → 0, the LLC answer 133 → 95 words, the Super Bowl guess now says why.
+- Found while testing: the free cloud brain only allows 1 reply every 45 seconds per internet connection when OMEGA's own switchboard is down. OMEGA already waits exactly as long as it says ("Retry after 31s"), so nothing changed there.
+- Tests: new alertscoin.js (26 checks). All 27 tests pass, 0 failures.
+
 ## Nov 30, 2026, 11:40 PM (LA) – 3.22.3
 - Found on the live site: the answer showed in 2 s but the spinner kept going for 52 s, because the free cloud sometimes never closes its stream. Now if no new words come for 6 s after the answer (25 s in Code mode), OMEGA finishes right there. Test: stuck stream → done in 6.1 s instead of waiting forever.
 - All 26 tests pass, 0 failures.
@@ -102,6 +110,7 @@ Goal: OMEGA can use Kevin's PC, run code, browse and look at pages, always askin
 - [ ] 5. Browser control (Playwright): open, click, type.
 - Code mode track (3.19.0): quick edits (only changed lines), Edited vN +/− with Show changes and Undo, Download. Next for Code mode: a short plan before big apps, multi-file projects, and running the app's own tests after each edit.
 - Speed note (3.21.1 live check): a second question asked within ~5 s of the first waited ~40 s on the free cloud. 3.22.0: OMEGA now waits exactly as long as the cloud says on a 429 (Retry-After header, retryAfterSeconds in the JSON, or "try again in N s" text) instead of a fixed 4-12 s + 45 s cool-down. Could not reproduce a real Pollinations 429 from the sandbox (8 parallel and back-to-back calls all answered in <1 s), so the real 429 body format is unconfirmed; check on the live site.
+- 3.23.0 note: this run did the writing style (C) + speed (warm-up) + plug-ins; step 4 is still next.
 Every step gets mocked tests (fake bridge server) before it ships. Never auto-approve anything.
 
 ## Nov 30, 2026, 5:45 AM (LA) – 3.14.0
