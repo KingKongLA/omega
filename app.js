@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.22.1';
+const VERSION = '3.22.2';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -2063,6 +2063,33 @@ async function cloudChat(messages, o) {
   if (o.fast) { const r = k => { const i = FAST_RANK.indexOf(keyProvider(k)); return i < 0 ? 50 : i; }; order = order.slice().sort((a, b) => r(a) - r(b)); } // small talk: the fastest brain first
   const ready = order.filter(k => !(keyCool[k] > Date.now())); if (ready.length) order = ready; // skip keys that just failed (for 10 minutes)
   let lastErr = null;
+  // never wait forever on one slow brain: if it hasn't said a word after a few seconds, ask a backup too and keep whichever talks first
+  if (!hasPics && !o.noHedge && !o.bg && order.length) {
+    const HEDGE = o.hedgeMs || (o.fast ? 2500 : o.deep ? 8000 : 4500), ks = [order[0], order[1] || ''], runs = []; let winner = null; // '' = the free cloud brain
+    const go = i => { const k = ks[i], can = [], oi = { ...o, key: k, _out: o, cancel: can, ...(k ? {} : { _fb: true }), onText: t => { if (winner == null && thinkStrip(t).trim()) { winner = i; runs.forEach((r, j) => { if (j !== i && r) { r.cancelled = true; r.can.forEach(f => f()); } }); } if (winner === i) o.onText(t); } };
+      runs[i] = { can, cancelled: false }; return cloudChatLong(messages, oi).then(r => ({ k, r, oi })); };
+    const finish = x => { if (x.k) { store.set('keyOk', x.k); o.brain = keyName(x.k); } else o.model = 'free cloud'; if (o.ui && runs[1]) step(o.ui, `⚡ ${x.k ? keyName(x.k) : 'The free cloud brain'} answered first`); return x.r; };
+    const p1 = go(0);
+    const first = await Promise.race([p1.then(x => ({ ok: x }), e => ({ err: e })), sleep(HEDGE).then(() => null)]);
+    if (first && first.ok) return finish(first.ok);
+    if (stopFlag) throw (first && first.err) || new Error('stopped');
+    let res = null, errs = [];
+    if (!first && winner == null) { // slow start: ask the backup too
+      if (o.ui) { step(o.ui, `⏱ ${keyName(order[0])} is slow to start, asking ${ks[1] ? keyName(ks[1]) : 'the free cloud brain'} too`); o.ui.wt.textContent = '☁️ Asking a faster brain too…'; }
+      const p2 = go(1);
+      res = await new Promise(resolve => { const st = [null, null];
+        const decide = () => { if (winner != null && st[winner]) { if (st[winner].ok) return resolve(st[winner].ok); winner = null; }
+          if (winner == null) { const i = st.findIndex(x => x && x.ok); if (i >= 0) { winner = i; return resolve(st[i].ok); } }
+          if (st[0] && st[1]) resolve(null); };
+        [p1, p2].forEach((p, i) => p.then(x => { st[i] = { ok: x }; decide(); }, e => { st[i] = { err: e }; errs[i] = e; decide(); })); });
+    } else if (!first || first.err == null) { try { res = await p1; } catch (e) { errs[0] = e; } } // the first brain is already talking: let it finish
+    else errs[0] = first.err;
+    if (res) return finish(res);
+    if (stopFlag) throw errs[0] || errs[1] || new Error('stopped');
+    ks.forEach((k, i) => { if (k && errs[i] && !(runs[i] && runs[i].cancelled)) { keyCool[k] = Date.now() + 10 * 60 * 1000; if (o.ui) step(o.ui, `↪️ ${keyName(k)} didn't answer (${clip(errs[i].message, 40)})`); } });
+    try { syncCloud(); } catch (_) { }
+    lastErr = errs[0] || errs[1] || null; order = order.slice(runs[1] ? 2 : 1); // the rest, one by one, the old way
+  }
   for (const k of order) {
     const name = keyName(k);
     try { const r = await cloudChatLong(messages, { ...o, key: k, _out: o }); store.set('keyOk', k); o.brain = name; return r; }
@@ -2126,7 +2153,7 @@ function retryWait(header, j, msg) {
 }
 const retryDelay = (e, dflt) => e && e.retryAfter ? Math.min(e.retryAfter * 1000 + 250, 20000) : dflt;
 async function cloudChatOnce(messages, o) {
-  const ctl = new AbortController(); cloudAbort = ctl; cloudAborts.add(ctl); const sig = ctl.signal; // each call has its own stop switch (team mode runs several at once)
+  const ctl = new AbortController(); cloudAbort = ctl; cloudAborts.add(ctl); const sig = ctl.signal; if (o.cancel) o.cancel.push(() => ctl.abort()); // each call has its own stop switch (team mode runs several at once)
   const t = setTimeout(() => ctl.abort(), 120000);
   const KEY = o.key != null ? o.key : curKey(); // team mode passes the key; otherwise the key being tried now
   try {

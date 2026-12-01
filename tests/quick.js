@@ -8,7 +8,7 @@ const p = require('puppeteer-core');
   const pg = await b.newPage(); const errs = []; pg.on('pageerror', e => errs.push(e.message));
   await pg.emulate({ viewport: { width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1' });
   const sse = (t, m) => 'data: ' + JSON.stringify({ model: m, choices: [{ delta: { content: t }, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n';
-  const log = [], sys = [];
+  const log = [], sys = []; let geminiDelay = 9000;
   await pg.setRequestInterception(true);
   pg.on('request', async r => { const u = r.url(); const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
     if (r.method() === 'OPTIONS' && !/localhost/.test(u)) return r.respond({ status: 204, headers: H });
@@ -20,7 +20,7 @@ const p = require('puppeteer-core');
       if (isBg) return r.respond({ status: 200, contentType: 'text/event-stream', headers: H, body: sse('{"add":[],"calls":[]}', who) });
       log.push(who + (isComb ? ':COMBINE' : ':draft')); sys.push(s0);
       if (who === 'mistral') { await new Promise(x => setTimeout(x, 300)); return r.respond({ status: 403, contentType: 'application/json', headers: H, body: '{"message":"You need a subscription to access this API"}' }); }
-      if (who === 'gemini' && !isComb) await new Promise(x => setTimeout(x, 9000)); // the slow one
+      if (who === 'gemini' && !isComb) await new Promise(x => setTimeout(x, geminiDelay)); // the slow one
       if (who === 'groq') await new Promise(x => setTimeout(x, 300));
       return r.respond({ status: 200, contentType: 'text/event-stream', headers: H, body: sse(isComb ? 'COMBINED answer.' : who + ' answer.', who + '-model') });
     }
@@ -54,6 +54,22 @@ const p = require('puppeteer-core');
   check('…and it does not wait long for the slow one (done under 7.5 s)', r.done < 7500, r.done);
   check('…the answer stays on screen', r.a === 'groq answer.' || r.a === 'COMBINED answer.', r.a);
   console.log('TIMING team question: first words', r.first, 'ms, done', r.done, 'ms');
+  // 3. one brain only (team off), and your saved favorite (Gemini) is very slow today: OMEGA asks a backup after a few seconds
+  await pg.evaluate(() => { const s = JSON.parse(localStorage.getItem('omega.settings')); s.team = 'off'; localStorage.setItem('omega.settings', JSON.stringify(s)); localStorage.setItem('omega.keyOk', JSON.stringify('AIzaTESTxxxxxxxxxxxxxxxxxxxxxxx1111')); });
+  await pg.reload(); await new Promise(r => setTimeout(r, 3500)); geminiDelay = 30000;
+  await pg.evaluate(() => { const c = document.querySelector('#thinkChip'); if (c.getAttribute('aria-pressed') === 'true') c.click(); });
+  r = await ask('explain how photosynthesis works');
+  check('slow favorite brain: a backup is asked after a few seconds', r.calls[0] === 'gemini:draft' && r.calls.includes('groq:draft') && /slow to start/.test(r.steps), r.calls + ' ' + r.steps);
+  check('…and the answer comes from the faster one in under 6 s (not 30 s)', r.done < 6000 && r.a === 'groq answer.', r.done + ' ' + r.a);
+  console.log('TIMING slow favorite brain, Think off: done', r.done, 'ms');
+  await pg.evaluate(() => { const c = document.querySelector('#thinkChip'); if (c.getAttribute('aria-pressed') !== 'true') c.click(); localStorage.setItem('omega.keyOk', JSON.stringify('AIzaTESTxxxxxxxxxxxxxxxxxxxxxxx1111')); });
+  r = await ask('explain how rainbows work');
+  check('with Think on it gives the slow brain a bit longer, still under 10 s', r.done < 10000 && r.a === 'groq answer.', r.done + ' ' + r.a);
+  console.log('TIMING slow favorite brain, Think on: done', r.done, 'ms');
+  geminiDelay = 200; await pg.evaluate(() => localStorage.setItem('omega.keyOk', JSON.stringify('AIzaTESTxxxxxxxxxxxxxxxxxxxxxxx1111')));
+  await pg.reload(); await new Promise(r => setTimeout(r, 3500));
+  r = await ask('explain how tides work');
+  check('a fast favorite brain: no backup is asked (no extra calls)', r.calls.join() === 'gemini:draft' && r.a === 'gemini answer.', r.calls);
   console.log(fails ? `FAILS: ${fails}` : 'FAILS: 0', 'errors', errs.length ? errs.join(' | ') : 'none');
   await b.close(); process.exit(fails || errs.length ? 1 : 0);
 })();
