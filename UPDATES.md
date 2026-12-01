@@ -5,6 +5,15 @@
 - Everything stays free ($0), works on his iPhone (Safari), and no keys ever go in this repo.
 - **Look and feel like ChatGPT / Apple, not "AI-made".** Apple system font, neutral greys, iOS blue, iOS bottom sheets, no emoji in status lines. Clean and plain: no emoji on buttons (simple line icons), no big logo tiles or heavy cards, quiet colors, one accent used sparingly. Every new screen must match this.
 
+## Nov 30, 2026, 6:40 PM (LA) – 3.21.0
+- New: **Browse**. Say "go to espn.com" (or "what's on theverge.com", or paste any link). OMEGA reads the page for you, no "agent:" needed, and shows up to 4 of the page's pictures as small thumbnails under the answer. Tap one to open it.
+- Ask about the pictures: "what's in the pictures on that page?" If you saved a key that can see (Gemini, ChatGPT, Pollinations), it really looks at them. Without one, OMEGA uses the captions the website gave them and says so honestly.
+- The agent got a new "look at the pictures" tool. It asks first (Allow once / Always allow / Deny), like reading a page.
+- New free plug-in, already on: 🥫 **Food labels** ("how much sugar in a Monster", "are Doritos bad for you") → calories, sugar, protein, salt, caffeine, Nutri-Score A–E and allergens from Open Food Facts.
+- Faster: OMEGA keeps a page it read for 10 minutes, so follow-ups about it don't download it again (test: 1.6 s → 0.3 s). Thumbnails are small copies: the 4 NASA pictures I tried were 771 KB full size, 47 KB as thumbnails (16× less data on your phone).
+- Safer: if the reader ever refuses the picture list, OMEGA still reads the page the plain way.
+- Tests: new browse.js (26 checks); agent.js updated for the picture list. All 23 tests pass, 0 failures.
+
 ## Nov 30, 2026, 3:40 PM (LA) – 3.20.0
 - Code mode works more like Claude Code. When you ask to change an app you already made ("make the button blue"), OMEGA now changes only those lines instead of writing the whole app again.
 - Under the app you see what changed: "Edited · v2 · +1 −1 lines". Tap **Show changes** to see the old line in red and the new one in green, or **Undo** to go back (your next change builds on the undone version).
@@ -62,8 +71,8 @@
 ## Agent / Bridge roadmap
 Goal: OMEGA can use Kevin's PC, run code, browse and look at pages, always asking first (Allow once / Always allow / Deny, plus "Are you sure?" for risky things).
 - [x] 1. Permission cards + agent loop in OMEGA (3.17.0): "agent:" messages, plan → tool → look → next (max 5 tools), Allow once / Always allow / Deny, risky = no always + "Are you sure?", Stop = deny, action log + always-allowed list in Plug-ins. Tools: web_search, read_page (asks per site), news, weather, every plug-in, connector tools (ask per tool). Code: AGENT_WHEN, askPermission, agentTools, agentRun in app.js; test tests/agent.js.
-- [ ] 2. Browse plug-in that reads pages for real and describes page images (free vision model). NEXT: give the agent a "look at images on the page" tool (Jina Reader can return image links; describe them with a free vision brain when a key that sees is saved), and let "go to <site>" work without "agent:".
-- [ ] 3. bridge/ helper for Windows (OMEGA Bridge, local MCP server, pairing secret, folder allow-list, action log) with read-only tools: list/read files, screenshot.
+- [x] 2. Browse (3.21.0): "go to <site>" / links read the page (Jina Reader with X-With-Images-Summary), up to 4 thumbnails via wsrv.nl, 10-minute page cache (pageCache) + chat.lastPage for follow-ups, toolLookPics: a seeing key looks at 3 pictures (sent as 512 px data URLs), else site captions (honest). Agent tool look_at_pictures (asks first). No free no-key vision brain exists right now (Pollinations free text endpoint refuses images, Jina alt-text generation needs a key). Test: tests/browse.js.
+- [ ] 3. NEXT: bridge/ helper for Windows (OMEGA Bridge, local MCP server, pairing secret, folder allow-list, action log) with read-only tools: list/read files, screenshot.
 - [ ] 4. Run code + write files, with permission cards and double confirm.
 - [ ] 5. Browser control (Playwright): open, click, type.
 - Code mode track (3.19.0): quick edits (only changed lines), Edited vN +/− with Show changes and Undo, Download. Next for Code mode: a short plan before big apps, multi-file projects, and running the app's own tests after each edit.

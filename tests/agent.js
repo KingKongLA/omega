@@ -11,7 +11,7 @@ const H={'access-control-allow-origin':'*','access-control-allow-headers':'conte
 let plan=[],busyFinal=0;const planCalls=[],answers=[],pages=[],mcp=[],geo=[],osrm=[],wolf=[];
 await pg.setRequestInterception(true);
 pg.on('request',r=>{const u=r.url();
- if(/r\.jina\.ai\/https:\/\/(example\.com|news\.test)/.test(u)){pages.push(u);return r.respond({status:200,contentType:'text/plain',headers:H,body:'Title: News\n\nMarkdown Content:\nTOP STORY: Cats elected mayor of Exampleville.'})}
+ if(/r\.jina\.ai\/https:\/\/(example\.com|news\.test)/.test(u)){if(r.method()==='OPTIONS')return r.respond({status:204,headers:{...H,'access-control-allow-headers':'x-with-images-summary'}});pages.push(u);return r.respond({status:200,contentType:'text/plain',headers:H,body:'Title: News\n\nMarkdown Content:\nTOP STORY: Cats elected mayor of Exampleville.'})}
  if(/files\.test/.test(u)){if(r.method()==='OPTIONS')return r.respond({status:204,headers:H});const j=JSON.parse(r.postData()||'{}');if(!j.id)return r.respond({status:202,headers:H,body:''});mcp.push(j.method+(j.params&&j.params.name?':'+j.params.name:''));
    let result={};if(j.method==='initialize')result={protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'f',version:'1'}};
    else if(j.method==='tools/list')result={tools:[{name:'list_files',description:'List files',inputSchema:{type:'object',properties:{}}},{name:'delete_file',description:'Delete a file',inputSchema:{type:'object',properties:{path:{type:'string'}}}}]};

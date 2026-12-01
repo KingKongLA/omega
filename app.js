@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.20.0';
+const VERSION = '3.21.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -247,10 +247,10 @@ async function fetchT(url, o = {}) {
   try { return await fetchOnce(url, o); }
   catch (e) { if (/^HTTP 4/.test(e.message) || navigator.onLine === false) throw e; return await fetchOnce(url, o); }
 }
-async function fetchOnce(url, { ms = 9000, type = 'json' } = {}) {
+async function fetchOnce(url, { ms = 9000, type = 'json', headers } = {}) {
   const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
   try {
-    const r = await fetch(url, { signal: c.signal });
+    const r = await fetch(url, headers ? { signal: c.signal, headers } : { signal: c.signal });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return type === 'json' ? await r.json() : await r.text();
   } finally { clearTimeout(t); }
@@ -430,9 +430,58 @@ async function toolResearch(text) {
   for (const r of reads) if (r.status === 'fulfilled') parts.push(clip(r.value.text, 2500));
   return { label: 'Research', text: `DEEP RESEARCH on "${q}" (searched ${runs.filter(r => r.status === 'fulfilled').length} times and read ${reads.filter(r => r.status === 'fulfilled').length} pages just now). Write a clear, organized report with headings and bullet points, and cite sources by name:\n\n` + parts.join('\n\n'), sources: sources.slice(0, 8) };
 }
+// ---- Browse: read a page for real (free Jina Reader), with the pictures on it ----
+// pages are kept for 10 minutes, so follow-ups ("what are the pictures on it?") and the agent never wait twice
+const pageCache = new Map(), PAGE_TTL = 10 * 60 * 1000;
+const PIC_SKIP = /\.svg(\?|$)|logo|icon|sprite|avatar|badge|pixel|spacer|blank\.|tracking|1x1|emoji|favicon|placeholder|loading|\.gif(\?|$)/i;
+const picAlt = a => String(a || '').replace(/^Image\s*[\d,\s]*:?\s*/i, '').replace(/\s+/g, ' ').trim();
+function pagePictures(md) {
+  const out = [], seen = new Set(), re = /!\[([^\]]*)\]\((https:\/\/[^)\s]+)\)/g; let m;
+  while ((m = re.exec(md)) && out.length < 8) { const url = m[2], alt = picAlt(m[1]); if (seen.has(url) || PIC_SKIP.test(url) || PIC_SKIP.test(alt)) continue; seen.add(url); out.push({ url, alt: clip(alt, 220) }); }
+  return out;
+}
+// a small, fast copy of any picture (free wsrv.nl image service): quick thumbnails on the phone, and pictures a brain can look at
+const picProxy = (u, w = 320) => `https://wsrv.nl/?url=${encodeURIComponent(u.replace(/^https:\/\//, ''))}&w=${w}&h=${w}&fit=inside&output=jpg&q=70`;
+// "go to nytimes.com", "open espn.com", "what's on theverge.com": the site to read (or a full link anywhere in the message)
+const SITE_RE = /(?:^|\b)(?:go to|goto|open|visit|check out|check|read|look at|browse|pull up|load|summari[sz]e|what'?s (?:new |happening |up )?on|whats (?:new |happening )?on)\s+(?:the (?:site|website|page)\s+)?((?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|app|gov|edu|co|ai|tv|news|us|uk|ca|me|gg|info|fm)(?:\/[^\s,;!?)]*)?)(?=\.?(?:[\s,;!?)]|$))/i;
+const PICS_ON_RE = /\b(?:pictures?|images?|photos?|pics?|screenshots?)\s+(?:on|from|at)\s+((?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|app|gov|edu|co|ai|tv|news|us|uk|ca|me|gg|info|fm)(?:\/[^\s,;!?)]*)?)(?=\.?(?:[\s,;!?)]|$))/i;
+function siteURL(text) {
+  const u = ((text.match(/https?:\/\/[^\s)<>"']+/) || [])[0] || '').replace(/[.,!?;:]+$/, '');
+  if (u) return u;
+  const m = text.match(SITE_RE) || text.match(PICS_ON_RE); if (!m || /@/.test(text.slice(Math.max(0, m.index - 1), m.index + m[0].length))) return '';
+  return 'https://' + m[1].replace(/[.]+$/, '');
+}
 async function toolRead(url) {
-  const t = await fetchT('https://r.jina.ai/' + url, { type: 'text', ms: 20000 });
-  return { label: 'Page', text: `PAGE CONTENT of ${url} (read just now):\n` + clip(t.split('Markdown Content:').pop(), 4500), sources: [{ title: url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40), url }] };
+  const hit = pageCache.get(url); if (hit && Date.now() - hit.t < PAGE_TTL) return { ...hit.v, cached: true };
+  let t; // ask for the picture list too; if that extra ask is ever refused, read the page the plain way
+  try { t = await fetchOnce('https://r.jina.ai/' + url, { type: 'text', ms: 20000, headers: { 'X-With-Images-Summary': 'true' } }); }
+  catch (e) { if (/^HTTP 4/.test(e.message) || stopFlag) throw e; t = await fetchT('https://r.jina.ai/' + url, { type: 'text', ms: 20000 }); }
+  let md = t.split('Markdown Content:').pop();
+  const k = md.search(/\n\s*Images:\s*\n/); const imgPart = k >= 0 ? md.slice(k) : '';
+  if (k >= 0) md = md.slice(0, k);
+  const images = pagePictures(imgPart + '\n' + md);
+  const body = md.replace(/!\[([^\]]*)\]\([^)]*\)/g, (x, a) => picAlt(a) ? `[picture: ${clip(picAlt(a), 80)}]` : '').replace(/\n{3,}/g, '\n\n');
+  const pics = images.length ? `\n\nPICTURES ON THE PAGE (${images.length}, with the captions the site gave them):\n` + images.map((p, i) => `${i + 1}. ${p.alt || '(no caption)'}`).join('\n') : '';
+  const v = { label: 'Page', text: `PAGE CONTENT of ${url} (read just now):\n` + clip(body, 4500) + pics, sources: [{ title: url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40), url }], images, url };
+  pageCache.set(url, { t: Date.now(), v }); if (pageCache.size > 20) pageCache.delete(pageCache.keys().next().value);
+  return v;
+}
+// look at the pictures for real: a key that can see describes them; otherwise the site's own captions
+const PAGE_FOLLOW = /\b(that|the|this|same) (page|site|website|article)\b|\bon (it|there)\b|\b(the|those|its|their) (pictures?|images?|photos?|pics?)\b/i;
+const PIC_ASK = /\b(pictures?|images?|photos?|pics?|screenshots?|thumbnails?|what does it look like|show me)\b/i;
+async function toolLookPics(url) {
+  const page = await toolRead(url), pics = (page.images || []).slice(0, 3);
+  if (!pics.length) return { label: 'Pictures', text: `PICTURES on ${url}: none found (the page has no real photos, or they load only in a browser).`, sources: page.sources, images: [], url };
+  const seer = usableKeys().find(k => SEES(keyProvider(k)) && !(keyCool[k] > Date.now()));
+  if (seer) {
+    try {
+      const parts = [{ type: 'text', text: `These are the first ${pics.length} pictures on ${url}. For each one, write one short line: "Picture N: what it shows". Be concrete (people, objects, colors, text you can read). Captions from the site: ` + pics.map((p, i) => `${i + 1}) ${p.alt || 'none'}`).join('; ') }];
+      for (const p of pics) { const b = await fetch(picProxy(p.url, 512)).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); }); parts.push({ type: 'image_url', image_url: { url: await toDataURL(b) } }); }
+      const out = thinkStrip(await cloudChat([{ role: 'user', content: parts }], { maxTokens: 400, temperature: 0.2, bg: true, onText: () => { } })).trim();
+      if (out) return { label: 'Pictures', text: `WHAT THE PICTURES ON ${url} SHOW (${keyName(seer)} looked at them just now):\n${clip(out, 1500)}`, sources: page.sources, images: page.images, looked: true, url };
+    } catch (e) { }
+  }
+  return { label: 'Pictures', text: `PICTURES on ${url} (from the captions the site gave them; nobody looked at the pixels, so say "the site describes it as…"):\n` + pics.map((p, i) => `Picture ${i + 1}: ${p.alt || '(no caption)'}`).join('\n'), sources: page.sources, images: page.images, url };
 }
 const COINS = { bitcoin: 'bitcoin', btc: 'bitcoin', ethereum: 'ethereum', eth: 'ethereum', solana: 'solana', sol: 'solana', dogecoin: 'dogecoin', doge: 'dogecoin', xrp: 'ripple', ripple: 'ripple', cardano: 'cardano', ada: 'cardano', litecoin: 'litecoin', ltc: 'litecoin', bnb: 'binancecoin', shiba: 'shiba-inu', pepe: 'pepe' };
 const TICKER = { bitcoin: 'BTC', ethereum: 'ETH', solana: 'SOL', dogecoin: 'DOGE', ripple: 'XRP', cardano: 'ADA', litecoin: 'LTC', 'shiba-inu': 'SHIB', polkadot: 'DOT', chainlink: 'LINK', avalanche: 'AVAX', 'avalanche-2': 'AVAX', tron: 'TRX', binancecoin: 'BNB', 'matic-network': 'POL', polygon: 'POL', pepe: 'PEPE', stellar: 'XLM', 'bitcoin-cash': 'BCH', uniswap: 'UNI', tether: 'USDT', 'usd-coin': 'USDC', sui: 'SUI', toncoin: 'TON', 'the-open-network': 'TON' };
@@ -725,7 +774,7 @@ const afterWord = (t, re) => { const m = t.match(re); return m ? m[m.length - 1]
 const BUILTINS = [
   ['web', '🔎', 'Web search', 'Searches the internet for current info'], ['news', '📰', 'News', 'Latest headlines'], ['weather', '🌤', 'Weather', 'Forecasts for your city or anywhere'],
   ['sports', '🏟', 'Sports scores', 'Live ESPN scores and schedules'], ['stocks', '📈', 'Stocks', 'Live stock prices'], ['crypto', '🪙', 'Crypto', 'Live coin prices'],
-  ['currency', '💱', 'Currency', 'Exchange rates'], ['time', '🕒', 'World clock', 'Time anywhere'], ['read', '🔗', 'Read links', 'Reads web pages you paste'],
+  ['currency', '💱', 'Currency', 'Exchange rates'], ['time', '🕒', 'World clock', 'Time anywhere'], ['read', '🔗', 'Browse', 'Reads web pages and their pictures ("go to espn.com")'],
 ];
 const toolOn = name => { plugSettings(); return !settings.toolsOff[name]; };
 // free MCP servers that need no setup: call one tool straight away (one request, no session, no brain pick)
@@ -870,6 +919,18 @@ const PLUGINS = [
       else rows = (games || []).map(x => `• ${x.title}: $${x.salePrice} (was $${x.normalPrice}, ${Math.round(x.savings)}% off) on Steam: ${link(x.dealID)}`);
       if (!rows.length) throw new Error('no deals'); const card = `🕹️ PC game prices right now${title ? ` for "${title}"` : ' (best Steam deals)'}:\n` + rows.join('\n');
       return { label: 'PC game deals', text: 'PC GAME PRICES (CheapShark, live across 25+ stores, US dollars):\n' + rows.join('\n'), plain: card, sources: [{ title: 'CheapShark', url: 'https://www.cheapshark.com/' }] }; } },
+  { id: 'food', icon: '🥫', name: 'Food labels', desc: 'Nutrition label for store-bought food and drinks: calories, sugar, protein, salt, Nutri-Score grade and allergens ("how much sugar in a Monster")', when: /\b(nutri-?score|nutrition (facts|label|info)|food label|allergens?|ingredients (in|of)|(is|are) (?!(it|that|this|they|we|you|i|my|it'?s|to|eating|drinking|running|sleeping|working|walking)\b).{2,40} (healthy|unhealthy|bad for (you|me))|how (healthy|unhealthy) (is|are) (?!(it|that|this|my|to)\b)|how (much|many) (sugar|protein|fat|salt|sodium|carbs?|caffeine|grams of sugar)\b.{0,10}\b(in|does)|(sugar|protein|sodium|carbs?) (in|content of) (a |an |one )?\w)/i,
+    run: async t => { const q = cleanQuery(t).replace(/\b(nutri-?score|nutrition|facts|label|info|food|allergens?|ingredients?|healthy|unhealthy|bad for (you|me)|how|much|many|sugar|protein|fat|salt|sodium|carbs?|caffeine|grams?|of|in|is|are|a|an|one|the|does|have|has|content|what|whats|what'?s|calories|can|bottle|bag|for|about|on|me|tell|give|show|get|check|look|up|label|you|it|they)\b/gi, ' ').replace(/[?!.,]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (q.length < 2) throw new Error('say the product name');
+      const d = await fetchT(`https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page_size=20&langs=en&fields=product_name,brands,nutriments,nutriscore_grade,quantity,serving_size,code,allergens_tags`);
+      const n1 = x => x != null && x !== '' && isFinite(x), hits = (d.hits || []).filter(h => h.product_name && h.nutriments && n1(h.nutriments['energy-kcal_100g'])).slice(0, 3);
+      if (!hits.length) throw new Error('no product found');
+      const r1 = x => Math.round(x * 10) / 10, ml = h => /\b(ml|cl|l|fl\.? ?oz)\b/i.test((h.quantity || '') + ' ' + (h.serving_size || ''));
+      const rows = hits.map(h => { const n = h.nutriments, per = ml(h) ? '100 ml' : '100 g', brand = String((Array.isArray(h.brands) ? h.brands[0] : h.brands) || '').replace(/^[a-z]{2}:/, ''), al = (h.allergens_tags || []).map(a => a.replace(/^\w+:/, '')).filter(Boolean);
+        const serv = n1(n['energy-kcal_serving']) ? ` · per serving${h.serving_size ? ' (' + h.serving_size + ')' : ''}: ${Math.round(n['energy-kcal_serving'])} cal${n1(n.sugars_serving) ? ', ' + r1(n.sugars_serving) + ' g sugar' : ''}` : '';
+        return `• ${h.product_name}${brand ? ' (' + brand + ')' : ''}${h.quantity ? ', ' + h.quantity : ''}: per ${per} ${Math.round(n['energy-kcal_100g'])} cal${n1(n.sugars_100g) ? `, ${r1(n.sugars_100g)} g sugar` : ''}${n1(n.proteins_100g) ? `, ${r1(n.proteins_100g)} g protein` : ''}${n1(n.fat_100g) ? `, ${r1(n.fat_100g)} g fat` : ''}${n1(n.salt_100g) ? `, ${r1(n.salt_100g)} g salt` : ''}${n1(n.caffeine_100g) ? `, ${Math.round(n.caffeine_100g * 1000)} mg caffeine` : ''}${serv}${/^[a-e]$/.test(h.nutriscore_grade || '') ? ` · Nutri-Score ${h.nutriscore_grade.toUpperCase()}` : ''}${al.length ? ' · allergens: ' + al.slice(0, 5).join(', ') : ''}` + (h.code ? ` · openfoodfacts.org/product/${h.code}` : ''); });
+      const card = `🥫 Food labels for "${q}" (Open Food Facts):\n` + rows.join('\n');
+      return { label: 'Food labels', text: 'FOOD LABELS (Open Food Facts, a free shared database; values per 100 g or 100 ml unless it says per serving; Nutri-Score A = healthiest, E = least healthy; data is added by volunteers, so mention it can be off):\n' + rows.join('\n'), plain: card, sources: [{ title: 'Open Food Facts', url: 'https://world.openfoodfacts.org/' }] }; } },
 ];
 // connectors: free ones connect with one tap; some need your own key (it stays on this phone)
 // sports questions the scoreboard can't answer: injuries, odds, matchups, league news
@@ -1126,8 +1187,9 @@ function wirePlugins() {
 }
 function decideTools(text) {
   const t = text.toLowerCase(), tools = [];
-  const url = ((text.match(/https?:\/\/[^\s)<>"']+/) || [])[0] || '').replace(/[.,!?;:]+$/, '');
-  if (url) tools.push(['read', () => toolRead(url)]);
+  let url = siteURL(text);
+  if (!url && chat && chat.lastPage && PAGE_FOLLOW.test(text)) url = chat.lastPage; // follow-up about the page we just read
+  if (url && toolOn('read')) { const h = hostOf(url) || 'the page'; if (PIC_ASK.test(text)) tools.push(['pics', () => toolLookPics(url), `🖼 Looking at the pictures on ${h}`]); else tools.push(['read', () => toolRead(url), `📖 Reading ${h}`]); }
   if (/^(please\s+)?(do (some )?)?(deep\s+)?(research|deep dive)\b/.test(t) && t.split(/\s+/).length >= 2) return [['research', () => toolResearch(text)]];
   if (isClockQuestion(t)) tools.push(['time', () => toolTime(text)]);
   if (/\b(weather|temperature|forecast|rain(ing|y)?|snow(ing|y)?|humid|humidity|how hot|how cold|degrees outside|sunny|cloudy|windy|thunderstorms?|umbrella|jacket)\b/.test(t) && !/\b(song|album|lyrics|movie|film|band|rapper|track)\b/.test(t) || /\b(outside|outdoors?|beach|park|hike|bbq|barbecue|pour concrete|roofing|paint the)\b/.test(t) && /\b(today|tomorrow|tonight|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday|this week)\b/.test(t)) tools.push(['weather', () => toolWeather(text)]);
@@ -2179,6 +2241,8 @@ function agentTools() {
   T.push({ name: 'web_search', args: '{"query":"search words"}', desc: 'search the internet (results + short snippets)', label: a => `🔎 Searching the web for "${clip(a.query, 50)}"`, run: a => toolWeb(String(a.query || '')) });
   if (toolOn('read')) T.push({ name: 'read_page', args: '{"url":"https://..."}', desc: 'open a web page and read its text (asks the user first)', label: a => `📄 Reading ${hostOf(a.url) || 'a page'}`,
     perm: a => ({ key: 'site:' + hostOf(a.url), title: `read pages on ${hostOf(a.url)}`, detail: a.url }), check: a => /^https?:\/\//i.test(String(a.url || '')) && hostOf(a.url) ? '' : 'read_page needs a full https:// link', run: a => toolRead(String(a.url)) });
+  if (toolOn('read')) T.push({ name: 'look_at_pictures', args: '{"url":"https://..."}', desc: 'look at the pictures on a web page and say what they show (asks the user first)', label: a => `🖼 Looking at the pictures on ${hostOf(a.url) || 'a page'}`,
+    perm: a => ({ key: 'site:' + hostOf(a.url), title: `read pages on ${hostOf(a.url)}`, detail: a.url }), check: a => /^https?:\/\//i.test(String(a.url || '')) && hostOf(a.url) ? '' : 'look_at_pictures needs a full https:// link', run: a => toolLookPics(String(a.url)) });
   if (toolOn('news')) T.push({ name: 'news', args: '{"query":"topic"}', desc: 'latest news headlines on a topic', label: a => `📰 Reading the news about "${clip(a.query, 40)}"`, run: a => toolNews(String(a.query || '')) });
   if (toolOn('weather')) T.push({ name: 'weather', args: '{"place":"city"}', desc: 'weather forecast for a place', label: a => `🌤 Checking the weather in ${clip(a.place || profile.city || 'your city', 30)}`, run: a => toolWeather('weather in ' + (a.place || profile.city || 'Los Angeles')) });
   for (const p of PLUGINS.filter(p => P.on.includes(p.id) && p.id !== 'trivia')) T.push({ name: 'plugin_' + p.id, args: '{"ask":"the question in plain words"}', desc: p.desc, label: () => `${p.icon} Using ${p.name}`, run: a => p.run(String(a.ask || '')) });
@@ -2222,7 +2286,7 @@ async function agentRun(text, ui, turn) {
       if (ok === 'deny') { step(ui, `⛔ Skipped: ${p.title}`); obs.push({ call, text: 'The user said NO to this. Do not do it or ask again.' }); if (stopFlag) break; continue; }
     }
     step(ui, t.label(args)); ui.wt.textContent = j.say ? '🤖 ' + clip(j.say, 80) : t.label(args);
-    try { const r = await Promise.race([t.run(args), sleep(30000).then(() => { throw new Error('took too long'); })]); obs.push({ call, text: r.text }); (r.sources || []).forEach(s => turn.sources.push(s)); step(ui, `✓ ${r.label || t.name} done`); if (t.perm) agentLogAdd(t.label(args), 'done'); }
+    try { const r = await Promise.race([t.run(args), sleep(30000).then(() => { throw new Error('took too long'); })]); obs.push({ call, text: r.text }); (r.sources || []).forEach(s => turn.sources.push(s)); if (r.url && r.images) { if (chat) chat.lastPage = r.url; if (r.images.length && !turn.pics) turn.pics = r.images.slice(0, 4); } step(ui, `✓ ${r.label || t.name} done`); if (t.perm) agentLogAdd(t.label(args), 'done'); }
     catch (e) { obs.push({ call, text: 'FAILED: ' + clip(e.message, 120) }); step(ui, `⚠️ ${t.name} didn't work (${clip(e.message, 40)})`); if (t.perm) agentLogAdd(t.label(args), 'failed: ' + clip(e.message, 60)); }
   }
   if (stopFlag) { turn.text = obs.length ? 'Stopped. Here is what I had found so far:\n\n' + obs.map(o => clip(o.text, 600)).join('\n\n') : '(stopped)'; render(ui.ans, turn.text); return true; }
@@ -2308,7 +2372,8 @@ function addBot() {
   const ui = { el: d, think: d.querySelector('.think'), work: d.querySelector('.work'), wt: d.querySelector('.wt'), live: d.querySelector('.live'), ans: d.querySelector('.ans'), srcs: d.querySelector('.srcs'), acts: d.querySelector('.acts') };
   d._ui = ui; return ui;
 }
-function showSources(ui, srcs) {
+function showSources(ui, srcs, pics) {
+  if (pics && pics.length && !ui.el.querySelector('.pagepics')) { const d = document.createElement('div'); d.className = 'pagepics'; d.innerHTML = pics.filter(p => /^https:\/\//.test(p.url)).slice(0, 4).map(p => `<a href="${esc(p.url)}" target="_blank" rel="noopener"><img src="${esc(picProxy(p.url))}" alt="${esc(p.alt || 'picture')}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.remove()"></a>`).join(''); ui.srcs.before(d); }
   ui.srcs.innerHTML = (srcs || []).filter(s => /^https:\/\//.test(s.url)).slice(0, 8).map(s => { let h = ''; try { h = new URL(s.url).hostname.replace(/^www\./, ''); } catch (e) { } return `<a href="${esc(s.url)}" target="_blank" rel="noopener" title="${esc(s.title)}">${esc(h === 'news.google.com' ? s.title : h || s.title)}</a>`; }).join('');
 }
 const ICO = (d, w = 18) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -2332,7 +2397,7 @@ function staticTurns() {
   let lastQ = '';
   for (const t of chat.turns) {
     if (t.role === 'user') { addUser(t.text, t.att); lastQ = t.text; }
-    else { const ui = addBot(); if (t.live) { ui.live.textContent = t.live; ui.live.hidden = false; } if (t.think || (t.steps && t.steps.length)) { ui.think.dataset.secs = '…'; ui.steps = t.steps || []; showThoughts(ui, t.think ? '<think>' + t.think + '</think>' : null, Date.now(), true); ui.think.querySelector('summary').textContent = t.think ? 'Show thinking' : `Show the ${ui.steps.length} step${ui.steps.length === 1 ? '' : 's'}`; } render(ui.ans, t.text); showSources(ui, t.sources); showActs(ui, t, lastQ); }
+    else { const ui = addBot(); if (t.live) { ui.live.textContent = t.live; ui.live.hidden = false; } if (t.think || (t.steps && t.steps.length)) { ui.think.dataset.secs = '…'; ui.steps = t.steps || []; showThoughts(ui, t.think ? '<think>' + t.think + '</think>' : null, Date.now(), true); ui.think.querySelector('summary').textContent = t.think ? 'Show thinking' : `Show the ${ui.steps.length} step${ui.steps.length === 1 ? '' : 's'}`; } render(ui.ans, t.text); showSources(ui, t.sources, t.pics); showActs(ui, t, lastQ); }
   }
 }
 
@@ -2348,7 +2413,7 @@ sendBtn.onclick = () => { if (busy) { stopFlag = true; stopWaiters.splice(0).for
 
 // short-lived cache of live lookups (same question within 90 s): no waiting twice for the same weather, scores or search
 const liveCache = new Map(), LIVE_TTL = 90000;
-const liveKey = (id, text, qtext) => /^(weather|news|web|wiki|sports|stocks|crypto|currency|read|research)$/.test(id) || (/^plug:/.test(id) && id !== 'plug:trivia') ? id + '\u0001' + String(text).trim().toLowerCase() + '\u0001' + String(qtext).trim().toLowerCase() : '';
+const liveKey = (id, text, qtext) => /^(weather|news|web|wiki|sports|stocks|crypto|currency|read|pics|research)$/.test(id) || (/^plug:/.test(id) && id !== 'plug:trivia') ? id + '\u0001' + String(text).trim().toLowerCase() + '\u0001' + String(qtext).trim().toLowerCase() : '';
 async function send(opts = {}) {
   if (busy) return;
   const att = opts.redo ? opts.att : attachment; // files the user attached (photos, a video, a PDF or text files)
@@ -2423,7 +2488,7 @@ async function send(opts = {}) {
     if (/^(what'?s|whats|what is|what was|what'?s|do you know|do you remember|remember|you remember|tell me)\s+my name\b|^who am i\b|\bwhat(?:'?s| is| was) my name\b/i.test(text) && profile.name) { turn.text = `Your name is ${profile.name}.`; render(ui.ans, turn.text); return; }
     // "what can you do?": a real list of OMEGA's abilities (the brain itself doesn't know them)
     if (!att && /^(?:yo |hey |so |ok |omega,? )*(?:what can (?:you|omega) do|what (?:are|r) (?:your|omega'?s) (?:features|abilities|skills)|what do you do|how do i use (?:you|omega|this)|help|what can i (?:ask|do with) (?:you|omega|this))\??$/i.test(text.trim())) {
-      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Then just say what to change (\"make the button blue\"): I change only those lines and show you what changed, with Undo. Tap Download to save it. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
+      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Browse**: say \"go to espn.com\" or paste a link and I read the page for you and show its pictures. Ask \"what's in the pictures on it?\" and I describe them.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Then just say what to change (\"make the button blue\"): I change only those lines and show you what changed, with Undo. Tap Download to save it. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
       render(ui.ans, turn.text); return;
     }
     const pic = att ? null : pictureRequest(text);
@@ -2438,7 +2503,7 @@ async function send(opts = {}) {
     if ((settings.live || anyPlug) && !rem) {
       const aboutPast = /\b(you (said|told|gave|suggested|recommended|made|wrote|showed)( me)?|did you (say|tell|give|suggest|recommend|make|write|show)|we (talked|discussed|said|decided|planned|were talking)|(in|from) (the|our|another|other|that|my) (old |last )?(chat|convo|conversation)|last time (we|you|i))\b/i.test(text) && chats.length > 1; // about our old chats, not the internet
       let qtext = text;
-      if (navigator.onLine !== false && !att && !aboutPast && isFollowUp(text)) { ui.work.hidden = false; ui.wt.textContent = 'Working out what you mean…'; qtext = await standaloneQuery(text, ui); }
+      if (navigator.onLine !== false && !att && !aboutPast && !(chat && chat.lastPage && PAGE_FOLLOW.test(text)) && isFollowUp(text)) { ui.work.hidden = false; ui.wt.textContent = 'Working out what you mean…'; qtext = await standaloneQuery(text, ui); }
       const offlineish = navigator.onLine === false || att || aboutPast; // no internet (or a file to read): skip live info
       const tools = offlineish || !settings.live ? [] : decideTools(qtext).filter(t => toolOn(t[0]));
       const started = new Map(), stepped = new Set(), q40 = clip(cleanQuery(qtext) || qtext, 48);
@@ -2464,6 +2529,7 @@ async function send(opts = {}) {
         const pri = id => /^(c:|p:|plug:)/.test(id) ? 0 : 1; // your plug-ins and connectors first: they are the most exact, so they never get cut off
         const ok = res.map((r, i) => [r, tools[i][0]]).filter(([r]) => r.status === 'fulfilled').sort((a, b) => pri(a[1]) - pri(b[1])).map(([r]) => r.value);
         ok.forEach(r => turn.sources.push(...r.sources));
+        const pg = ok.find(r => r.images && r.url); if (pg) { if (chat) chat.lastPage = pg.url; if (pg.images.length) turn.pics = pg.images.slice(0, 4); }
         live = ok.map(r => r.text).join('\n\n');
         if (qtext !== text) live = `(The user's follow-up "${clip(text, 160)}" was searched as: "${qtext}". Answer about that topic.)\n\n` + live;
         if (SOCIAL.test(qtext + ' ' + prevUserText())) live += '\n\n(IMPORTANT: Instagram, TikTok, X and similar apps block outside tools from reading live profiles. The results above are search-engine copies and can be weeks or months old: follower counts, bios and posts may be out of date. Say that plainly, give what was found with that warning, and tell the user to open the profile in the app for the current numbers. Never invent current numbers.)';
@@ -2608,7 +2674,7 @@ async function send(opts = {}) {
     if (turn.text && !stopFlag && appBefore) { try { showChanges(ui, turn, appBefore); } catch (e) { } }
     pastNote = '';
     if (turn.text && turn.memo) { const mm = document.createElement('div'); mm.className = 'hint memo'; mm.textContent = 'Memory updated: ' + turn.memo.join(' · '); ui.ans.after(mm); }
-    if (turn.text) { chat.turns.push(turn); showSources(ui, turn.sources); showActs(ui, turn, text); if (spoken && !stopFlag && settings.voiceReply !== false) { const rb = ui.acts.querySelector('[data-a=read]'); if (rb) speak(turn.text, rb); } }
+    if (turn.text) { chat.turns.push(turn); showSources(ui, turn.sources, turn.pics); showActs(ui, turn, text); if (spoken && !stopFlag && settings.voiceReply !== false) { const rb = ui.acts.querySelector('[data-a=read]'); if (rb) speak(turn.text, rb); } }
     else chat.turns.pop();
     if ((ui.steps && ui.steps.length) || ui._th) { showThoughts(ui, null, ui._t0, true); if (ui.steps && ui.steps.length) turn.steps = ui.steps.slice(0, 30); }
     ui.work.classList.add('done'); // finished: stop the little spinner next to the status line
