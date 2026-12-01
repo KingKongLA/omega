@@ -7,11 +7,13 @@ cd tests && npm install
 cd .. && python3 -m http.server 8766 &      # serve the site from the repo root
 cd tests
 node site_test.js http://localhost:8766/index.html   # main test: must say FAILS: 0
-for t in route ui ui2 xss st3 vunit team mem follow keys3 conn2 plugtest travel shopevents sportsplug cloud stop2 wolfram agent look codeedit browse bridge bridge2 lotsurf quick alertscoin tides; do node $t.js http://localhost:8766/index.html; done
+for t in route ui ui2 xss st3 vunit team mem follow keys3 conn2 plugtest travel shopevents sportsplug cloud stop2 wolfram agent look codeedit browse bridge bridge2 lotsurf quick alertscoin tides selffix backup; do node $t.js http://localhost:8766/index.html; done
 ```
 
 - `bridge.js` starts the real OMEGA Bridge (bridge/omega-bridge.js) in a temp folder, attacks it (wrong secret, other sites, no or reused approvals, paths outside the allowed folders) and then pairs OMEGA with it. It needs no internet.
 - `bridge2.js` (3.24.0) runs the real bridge and checks that saving files and running commands need Allow once AND "Are you sure?", never escape the allowed folders, never run PC-wrecking commands, and stop after the time limit.
+- `backup.js` (3.25.0) checks the free backup brains (ch.at, LLM7) answer right away when the free cloud is busy (never for long Code mode apps), and the GTA 6 Guide and OutfitMaker connectors (straight to the right tool). All mocked.
+- `selffix.js` (3.25.0) checks that Code mode fixes bugs it finds with a small fix (only the broken lines), tests again and fixes a second bug, and falls back to the whole file.
 - `tides.js` (3.24.0) checks the Tides plug-in (NOAA, mocked) and that places are remembered (no second place lookup).
 - Run them one at a time (ui.js and stop2.js share one Chrome profile).
 - Set `CHROME=/path/to/chrome` if Chrome isn't at /usr/bin/google-chrome.

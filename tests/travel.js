@@ -18,6 +18,8 @@ pg.on('request',r=>{const u=r.url();const H={'access-control-allow-origin':'*','
    return r.respond({status:200,contentType:'application/json',headers:H,body:JSON.stringify({jsonrpc:'2.0',id:j.id,result})});}
  if(/pollinations/.test(u)&&r.method()==='OPTIONS')return r.respond({status:204,headers:H});
  if(/vercel\.app/.test(u))return r.respond({status:404,headers:H,body:''});
+ // 3.25.0: the free backup brains (ch.at, LLM7) are down too in this test, so it checks the "keep trying the busy free cloud" path (backup.js tests the backups)
+ if(/ch\.at\/v1|api\.llm7\.io/.test(u))return r.respond({status:503,headers:{'access-control-allow-origin':'*'},body:''});
  if(/pollinations/.test(u)&&r.method()==='POST'){const body=JSON.parse(r.postData()||'{}');const sys=body.messages[0].content||'';const last=body.messages[body.messages.length-1].content;
    if(/decide which of the user's tools/.test(sys)){routerHits++;if(routerBusy>0){routerBusy--;return r.respond({status:429,headers:H,body:'{"error":"busy"}'})}routerSys.push(sys);const hotel=(sys.match(/\d+\. (c:[^ ]+:trivago-accommodation-radius-search)/)||[])[1],fl=(sys.match(/\d+\. (c:[^ ]+:search-flight)/)||[])[1];
      let calls=[];if(/hotel/i.test(last)&&hotel)calls=[{id:hotel,args:{latitude:48.86,longitude:2.35,arrival:'2026-12-18',departure:'2026-12-20'}}];if(/flight/i.test(last)&&fl)calls=[{id:fl,args:{flyFrom:'Los Angeles',flyTo:'Tokyo',departureDate:'15/12/2026'}}];

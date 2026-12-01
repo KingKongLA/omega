@@ -24,6 +24,8 @@ pg.on('request',r=>{const u=r.url();
  if(/api\.open-meteo\.com/.test(u))return r.respond({status:200,contentType:'application/json',headers:H,body:JSON.stringify({current:{temperature_2m:70,apparent_temperature:70,weather_code:0,wind_speed_10m:3,relative_humidity_2m:40},daily:{time:['2026-11-30'],weather_code:[0],temperature_2m_max:[75],temperature_2m_min:[55],precipitation_probability_max:[0]},current_units:{}})});
  if(/pollinations/.test(u)&&r.method()==='OPTIONS')return r.respond({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*'}});
  if(/vercel\.app|duckduckgo|jina\.ai|bing\.com|wikipedia|news\.google|espn\.com|wttr|exa\.ai/.test(u))return r.respond({status:404,headers:{'access-control-allow-origin':'*'},body:''});
+ // 3.25.0: the free backup brains (ch.at, LLM7) are down too in this test, so it checks the "keep trying the busy free cloud" path (backup.js tests the backups)
+ if(/ch\.at\/v1|api\.llm7\.io/.test(u))return r.respond({status:503,headers:{'access-control-allow-origin':'*'},body:''});
  if(/pollinations/.test(u)&&r.method()==='POST'){const HH={'access-control-allow-origin':'*'};const body=JSON.parse(r.postData()||'{}');const sys=body.messages[0].content||'';const last=body.messages[body.messages.length-1].content;
    if(/OMEGA's agent planner/.test(sys)){planCalls.push({sys,last});const nx=plan.length?plan.shift():'{"done":true}';return r.respond({status:200,contentType:'text/event-stream',headers:HH,body:sse(nx)})}
    if(/decide which of the user's tools/.test(sys))return r.respond({status:200,contentType:'text/event-stream',headers:HH,body:sse('{"calls":[]}')});

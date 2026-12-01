@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.24.2';
+const VERSION = '3.25.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -1001,6 +1001,9 @@ const PLUGINS = [
 const SPORTS_LEAGUE = /\b(nfl|nba|wnba|nhl|mlb|mls|ncaa[fmb]?|college (football|basketball)|epl|premier league|la liga|bundesliga|serie a|ligue ?1|champions league|ucl|ufc|lakers|clippers|dodgers|angels|rams|chargers|kings|ducks|galaxy|lafc|sparks|warriors|celtics|knicks|heat|bulls|nuggets|suns|mavs|mavericks|cowboys|chiefs|eagles|49ers|niners|raiders|packers|bills|ravens|lions|yankees|mets|giants|padres|cubs|red sox|astros|braves|football|basketball|baseball|hockey|soccer)\b/i;
 const CRYPTO_EXTRA = /\b(trending (coins?|crypto(currenc(y|ies))?|tokens?|memecoins?)|(crypto|coin|token|memecoin)s? (are |is )?(trending|news|headlines|market|gainers|losers|movers|pumping|mooning|going up|dumping)|(top|biggest) (crypto |coin |token )?(gainers|losers|movers)|what('?s| is) (pumping|mooning)|(bitcoin|btc|eth) dominance|total crypto market( cap)?|crypto market (cap|today|right now|overview)|(how('?s| is) (the )?)crypto (doing|market)|compare (bitcoin|btc|ethereum|eth|solana|sol|doge(coin)?|xrp|cardano|ada|bnb|litecoin|ltc)\b|(bitcoin|btc|ethereum|eth|solana|doge(coin)?|xrp|cardano|bnb|litecoin) (news|headlines)\b|(bitcoin|btc|ethereum|eth|solana|sol|doge(coin)?|xrp|cardano|ada|bnb|litecoin|ltc) (vs\.?|versus|or) (bitcoin|btc|ethereum|eth|solana|sol|doge(coin)?|xrp|cardano|ada|bnb|litecoin|ltc)\b)/i;
 const SPORTS_EXTRA = /^(?=[\s\S]*\b(injur(y|ies|ed)|hurt|out (tonight|for)|questionable|odds|point spread|spread|over\/under|moneyline|betting lines?|vegas line|favou?red|favou?rite to win|underdogs?|matchup|head to head|sports news|trade rumou?rs?|latest (nfl|nba|mlb|nhl) news|(nfl|nba|mlb|nhl|soccer) news)\b)(?=[\s\S]*\b(nfl|nba|wnba|nhl|mlb|mls|ncaa[fmb]?|college (football|basketball)|epl|premier league|la liga|bundesliga|serie a|ligue ?1|champions league|ucl|ufc|lakers|clippers|dodgers|angels|rams|chargers|kings|ducks|galaxy|lafc|sparks|warriors|celtics|knicks|heat|bulls|nuggets|suns|mavs|mavericks|cowboys|chiefs|eagles|49ers|niners|raiders|packers|bills|ravens|lions|yankees|mets|giants|padres|cubs|red sox|astros|braves|football|basketball|baseball|hockey|soccer|game|games)\b)/i;
+// 3.25.0: GTA 6 Guide (Tipline, unofficial, sourced) and OutfitMaker (what to wear for the weather). Both free, no key.
+const GTA6_WHEN = /\b(gta ?(6|vi|six)|grand theft auto (6|vi|six)|gta ?vi?\b.*\b(cheat|safe|mission|car|map|lucia|jason)|vice city\b.*\b(cheat|safe code|mission|map|2026)|leonida|lucia caminos|jason duval)\b/i;
+const WEAR_WHEN = /\b(what (should|do|can|could|shall) i wear|what to wear|wear (today|tomorrow|tonight|to (school|work|a party|the party|a date|my date|prom|church|a wedding|the club))|(an |a |my )?outfit (for|idea|ideas|today|tomorrow|tonight)|outfit ideas?|how should i dress|dress for (today|tomorrow|the weather|school|work|a date))\b/i;
 const CONNECTOR_CATALOG = [
   { name: 'Exa', icon: '🔎', url: 'https://mcp.exa.ai/mcp', desc: 'Smart web search: OMEGA uses it with its own search for better, fresher results', web: true },
   { name: 'Hugging Face', icon: '🤗', url: 'https://huggingface.co/mcp', desc: 'Find AI models, datasets and apps on Hugging Face (add your hf_ token for your account)' },
@@ -1017,6 +1020,8 @@ const CONNECTOR_CATALOG = [
   { name: "What's Up In", icon: '🎟️', url: 'https://whatsupin.ai/mcp', desc: 'Events: concerts, comedy, festivals, food, sports and free things to do in LA and 35+ big cities', when: /^(?![\s\S]*\b(tv|netflix|hulu|episodes?|current events|news)\b)([\s\S]*\b(events?|concerts?|shows?|gigs?|festivals?|comedy|stand-?up|parties|party|nightlife|live music|exhibits?|markets?)\b[\s\S]*\b(tonight|today|tomorrow|this (week|weekend|month|friday|saturday|sunday)|next (week|weekend)|in [a-z]{2,}|near|around)\b|[\s\S]*\b(things|stuff|something fun) to do\b|[\s\S]*\bwhat'?s (happening|going on)\b)/i, defaults: { limit: 10 }, hide: /list_cities|get_city|get_event/, drop: ['sources', 'first_seen', 'last_seen', 'last_fetched', 'changed', 'posted_by_sources', 'rv', 'id', 'region', 'categories', 'searched', 'guidance', 'briefing_url', 'data_generated', 'coverage', 'attribution', 'by_day', 'search'], max: 6000 },
   { name: 'Sports Live', icon: '🏈', url: 'https://sports-scores-mcp.sigrunner.workers.dev/mcp', desc: 'Sports extras: injury reports, betting odds and spreads, matchup form and the latest league news (NFL, NBA, MLB, NHL, soccer, college, UFC)', when: SPORTS_EXTRA, hide: /list_sports|list_odds_leagues/, defaults: { limit: 12 }, drop: ['field_safety', 'see_also', 'served_at_utc', 'source_timestamp', 'league_id', 'season', 'round', 'source_updated_utc', 'data_age_seconds', 'status_raw', 'source', 'provider', 'freshest_data_age_seconds'], max: 6000 },
   { name: 'CoinGecko', icon: '🪙', url: 'https://mcp.coingecko.com/mcp', desc: 'Crypto extras: trending coins, biggest gainers and losers, crypto news, overall market and side-by-side coin comparisons', when: CRYPTO_EXTRA, hide: /search-coins|send_feedback|get-categories/, drop: ['image', 'sparkline7d', 'icons'], max: 5000 },
+  { name: 'GTA 6 Guide', icon: '🎮', url: 'https://tipline.brainy.ae/mcp', desc: 'GTA 6 help: cheat codes, safe codes, missions, fastest cars, characters and places (unofficial guide, every fact has its source)', when: GTA6_WHEN, direct: true, max: 7000 },
+  { name: 'OutfitMaker', icon: '👕', url: 'https://outfitmaker.ai/mcp', desc: 'What to wear: outfit ideas for today or tomorrow that fit the weather and where you\'re going (school, work, a date, a party…)', when: WEAR_WHEN, direct: true, hide: /about_outfitmaker|suggest_outfit/ },
   { name: 'My PC', icon: '💻', url: '', bridge: true, needsKey: 'Start OMEGA Bridge on your Windows PC (free helper, see the guide in OMEGA\'s GitHub, folder bridge). Then scan the QR code it shows with your iPhone camera, or paste its pairing link here.', desc: 'OMEGA Bridge: look at files and the screen on your PC, save files and run commands there, only when you tap Allow (changes also ask "Are you sure?")' },
   { name: 'Zapier', icon: '⚡', url: '', needsKey: 'Go to mcp.zapier.com, make your MCP server, copy its address and paste it in the address box', desc: 'Connect 8,000+ apps (Gmail, Sheets, Calendar…) through your Zapier account', manual: true },
 ];
@@ -1060,6 +1065,35 @@ CONNECTOR_CATALOG.find(c => c.name === 'Sports Live').guess = t => {
   if (/injur|hurt|questionable|out (tonight|for)/.test(low)) return { tool: 'get_injuries', args: team ? { league, team } : { league } };
   if (/news|rumou?r/.test(low)) return { tool: 'get_news', args: { league } };
   return { tool: 'get_odds', args: { league } };
+};
+const GTA_STOP = new Set('gta 6 vi six grand theft auto in the a an of for to me give show tell what whats what\'s is are was were where how do does did i can get find all list every any some best top about on with and or from please bro yo game games guide codes code cheat cheats ps5 xbox there here this that it its'.split(' '));
+const gtaWords = t => (t.toLowerCase().match(/[a-z0-9']+/g) || []).filter(w => !GTA_STOP.has(w)).join(' ').trim();
+CONNECTOR_CATALOG.find(c => c.name === 'GTA 6 Guide').guess = t => {
+  const low = t.toLowerCase();
+  if (/\bcheats?\b|cheat codes?/.test(low)) { const q = gtaWords(low.replace(/\b(cheats?|codes?)\b/g, '')); return { tool: 'get_gta6_cheats', args: q && q.length <= 30 ? { query: q.split(' ').slice(0, 2).join(' ') } : {} }; }
+  if (/\bsafes?\b|combination|safe codes?/.test(low)) { const m = low.match(/\b(?:in|at|near) ([a-z' ]{3,30})$/); return { tool: 'get_gta6_safe_codes', args: m ? { location: m[1].trim() } : {} }; }
+  if (/release|come out|came out|unlock|launch|what time|when (is|does|did)/.test(low) && !/mission|car|weapon/.test(low)) { const m = low.match(/\bin (the )?([a-z ]{2,25})$/); return { tool: 'gta6_release_times', args: m && !/gta|grand/.test(m[2]) ? { country: m[2].trim() } : {} }; }
+  return { tool: 'search_gta6_guide', args: { query: gtaWords(low) || 'GTA 6', limit: 5 } };
+};
+CONNECTOR_CATALOG.find(c => c.name === 'GTA 6 Guide').format = t => {
+  const o = jsonIn(t); if (!o) return '';
+  if (Array.isArray(o.cheats)) return o.cheats.length ? `🎮 GTA 6 cheat codes (story mode, D-pad on PS5 / Xbox)${o.count > 12 ? `, ${Math.min(12, o.cheats.length)} of ${o.count}` : ''}:\n` + o.cheats.slice(0, 12).map(c => `• ${c.name}: ${c.sequence}${c.unlock ? ` (unlock: ${c.unlock})` : ''}`).join('\n') : '';
+  if (Array.isArray(o.safes)) return o.safes.length ? `🔐 GTA 6 safe codes${o.count > 8 ? ` (8 of ${o.count})` : ''}:\n` + o.safes.slice(0, 8).map(x => `• ${(x.codes || []).join(' / ') || '?'}: ${clip(x.summary || x.title, 140)}${x.url ? ' · ' + x.url : ''}`).join('\n') : '';
+  if (Array.isArray(o.regions)) { const r = o.regions.filter(x => /^(US|CA|GB|MX)$/.test(x.iso)); return `🎮 GTA 6 came out ${o.date ? shortDate(o.date + 'T12:00') + ', ' + o.date.slice(0, 4) : ''}. Unlock times:\n` + (r.length ? r : o.regions).slice(0, 8).map(x => `• ${x.flag || ''} ${x.country}: ${x.unlock_local}`).join('\n'); }
+  if (Array.isArray(o.results)) return o.results.length ? `🎮 GTA 6 guide (${o.query || ''}):\n` + o.results.slice(0, 5).map(x => `• ${x.title}${x.spoiler ? ' (spoiler)' : ''}: ${clip(x.summary, 200)}${x.url ? ' · ' + x.url : ''}`).join('\n') : '';
+  if (o.title && o.body_markdown) return `🎮 ${o.title}${o.spoiler ? ' (spoiler)' : ''}:\n${clip(o.body_markdown, 900)}`;
+  return '';
+};
+const fOfC = s => String(s).replace(/(-?\d+(?:\.\d+)?)\s?°C/g, (_, c) => `${Math.round(c * 9 / 5 + 32)}°F (${Math.round(c)}°C)`);
+CONNECTOR_CATALOG.find(c => c.name === 'OutfitMaker').guess = t => {
+  const low = t.toLowerCase(), m = low.match(/\b(?:in|for) ((?:[a-z]+ ){0,2}[a-z]+)(?: (?:today|tomorrow|tonight))?[?.! ]*$/);
+  const occ = /\bschool|class\b/.test(low) ? 'school' : /\bwork|job|office|interview\b/.test(low) ? 'work' : /\bdate\b/.test(low) ? 'date' : /\bparty|club|prom\b/.test(low) ? 'party' : /\bwedding|church|formal|funeral\b/.test(low) ? 'formal' : /\bfriends|hang ?out\b/.test(low) ? 'friends' : 'casual';
+  const city = m && !/^(school|work|a date|my date|date|a party|the party|party|the club|prom|church|a wedding|today|tomorrow|tonight|the weather|weather|class|work tomorrow)$/.test(m[1]) ? m[1] : (profile.city || '');
+  return { tool: 'what_to_wear_today', args: { ...(city ? { city } : {}), occasion: occ, day: /tomorrow/.test(low) ? 'tomorrow' : 'today' } };
+};
+CONNECTOR_CATALOG.find(c => c.name === 'OutfitMaker').format = t => {
+  const s = String(t).trim(); if (!s || /^[{[]/.test(s)) return '';
+  return '👕 ' + fOfC(s.replace(/\n*\(Outfits from clothes you actually own[^)]*\)\s*$/, '').trim());
 };
 const COIN_IDS = { bitcoin: 'bitcoin', btc: 'bitcoin', ethereum: 'ethereum', eth: 'ethereum', solana: 'solana', sol: 'solana', dogecoin: 'dogecoin', doge: 'dogecoin', xrp: 'ripple', ripple: 'ripple', cardano: 'cardano', ada: 'cardano', bnb: 'binancecoin', litecoin: 'litecoin', ltc: 'litecoin', shiba: 'shiba-inu', pepe: 'pepe', tron: 'tron', trx: 'tron', avalanche: 'avalanche-2', avax: 'avalanche-2', chainlink: 'chainlink', link: 'chainlink', sui: 'sui', polkadot: 'polkadot', dot: 'polkadot' };
 const coinIds = t => [...new Set((t.toLowerCase().match(/[a-z]+/g) || []).map(w => COIN_IDS[w]).filter(Boolean))];
@@ -1192,6 +1226,12 @@ async function routedTools(text, qtext, ui) {
     let r; try { r = JSON.parse(j[0]); } catch (_) { return null; }
     return (Array.isArray(r.calls) ? r.calls : []).filter(x => x && cands.some(c => c.id === x.id)).slice(0, 2);
   };
+  // clearly asked for a simple connector (GTA 6, what to wear...): go straight there, no extra "which tool?" brain call (one less wait)
+  const directs = strong.map(n => P.conn.find(x => x.name === n)).filter(c => c && connOf(c).direct && connOf(c).guess);
+  if (directs.length && directs.length === strong.length) {
+    const g = []; for (const c of directs) { const gu = connOf(c).guess(text), cd = gu && cands.find(x => x.id === `c:${c.id}:${gu.tool}`); if (cd) g.push([cd, gu.args]); }
+    if (g.length) return g.map(([c, a]) => [c.id, () => c.run(a || {}), `🧩 Using ${c.label}`]);
+  }
   let picked = await ask1();
   for (let i = 0; !picked && strong.length && i < 2 && !stopFlag; i++) { if (ui) step(ui, '🧩 Asking again (the free brain was busy)'); await sleep(2500 + i * 2500); cloudCoolUntil = 0; picked = await ask1(); } // you clearly asked for it: don't give up after one busy answer
   if ((!picked || !picked.length) && strong.length) { // you clearly asked for it but the brain didn't pick: go straight there with a simple guess
@@ -1911,6 +1951,27 @@ const CLOUD_MODELS = {
   cerebras: ['gpt-oss-120b', 'qwen-3-235b-a22b-instruct-2507', 'llama-3.3-70b'],
 };
 let cloudCoolUntil = 0, cloudCoolKnown = false; // after a "too many requests" from the free brain, let the phone brain answer for a bit
+// 3.25.0: free no-key backup brains for when the free cloud (Pollinations) is at its limit or down. Both answer straight from the
+// phone (CORS *), no key, no account. ch.at caps answers at ~400 words (and says "stop"), LLM7 has a small free hourly allowance,
+// so they're only used for normal chat answers (not long code), and only when the main free brain can't answer right now.
+const FREE_BACKUPS = [
+  { name: 'ch.at', url: 'https://ch.at/v1/chat/completions' },
+  { name: 'LLM7', url: 'https://api.llm7.io/v1/chat/completions', model: 'gpt-oss:20b' },
+];
+const backupCool = {};
+async function freeBackup(msgs, o, sig) {
+  if ((o.maxTokens || 0) > 2000) return null; // long code: a capped answer would cut the app in half
+  for (const b of FREE_BACKUPS) {
+    if (Date.now() < (backupCool[b.name] || 0)) continue;
+    try {
+      const r = await fetch(b.url, { method: 'POST', signal: sig, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...(b.model ? { model: b.model } : {}), messages: msgs, stream: true, max_tokens: o.maxTokens, temperature: o.temperature }) });
+      if (r.ok && r.body) return { r, name: b.name };
+      let wait = 0; try { const j = await r.json(); wait = retryWait(r.headers.get('retry-after'), j, (j.error && j.error.message) || ''); } catch (_) { }
+      backupCool[b.name] = Date.now() + (wait ? wait * 1000 : r.status === 429 ? 60000 : 5 * 60000);
+    } catch (e) { if (sig.aborted) throw e; backupCool[b.name] = Date.now() + 5 * 60000; }
+  }
+  return null;
+}
 let cloudAbort = null; const cloudAborts = new Set();
 // ---------------- OMEGA tests the apps and games it makes (like a developer would) ----------------
 // Runs the app in a hidden, locked-down frame, taps its buttons and the screen, and collects any errors.
@@ -1940,27 +2001,49 @@ var tch=null;try{tch=new Touch({identifier:1,target:el,clientX:cx,clientY:cy,pag
   });
 }
 const lastHtml = t => { const all = [...String(t).matchAll(/```(html|htm)?\s*\n([\s\S]*?)```/gi)].filter(m => m[1] || /^\s*<(!doctype|html)/i.test(m[2])); return all.length ? all[all.length - 1] : null; };
+// fix a bug the self-test found: first a small SEARCH/REPLACE fix (only the broken lines, ~20x less to write), else the whole file
+async function fixBug(code, errText) {
+  const sys = { role: 'system', content: systemPrompt(true, false) };
+  if (code.length > 400 && settings.quickEdit !== false) {
+    const ask = `This app has a bug. When I ran it and tapped around, I got these errors:\n${errText}\n\nHere is the code:\n\n\`\`\`html\n${code}\n\`\`\`\n\nFind the cause and fix it. Do NOT write the whole file again. Reply with ONE short sentence saying what you fixed, then only the changes, each as a block exactly like this:\n<<<<<<< SEARCH\n(exact lines copied from the current code)\n=======\n(the fixed lines)\n>>>>>>> REPLACE\nThe SEARCH part must match the current code exactly, character for character, and be short. Make sure the whole app still works after the fix.`;
+    if (window.OMEGA) window.OMEGA.lastFixPrompt = ask;
+    try {
+      const raw = thinkStrip(await cloudChat([sys, { role: 'user', content: ask }], { maxTokens: 2000, temperature: 0.2, onText: () => { } }) || '');
+      const r = applyEdits(code, raw);
+      if (r.n && !r.bad && r.code !== code && /<\/?(html|body|script|div|canvas)/i.test(r.code)) return { code: r.code, quick: true };
+    } catch (e) { if (stopFlag) throw e; }
+  }
+  const raw = await cloudChat([sys, { role: 'user', content: `This app has a bug. When I ran it and tapped around, I got these errors:\n${errText}\n\nHere is the code:\n\n\`\`\`html\n${code}\n\`\`\`\n\nFix the bug. Give back the WHOLE fixed file in one \`\`\`html block, then one short sentence about what you fixed.` }], { maxTokens: 6000, temperature: 0.2, onText: () => { } });
+  const fx = lastHtml(thinkStrip(raw || ''));
+  return fx ? { code: fx[2], quick: false } : null;
+}
 async function testAndFix(ui, turn) {
   const m = lastHtml(turn.text); if (!m) return;
   const badge = (txt, cls) => { const b = document.createElement('div'); b.className = 'hint selftest ' + (cls || ''); b.textContent = txt; ui.ans.after(b); return b; };
   ui.work.hidden = false; ui.wt.textContent = '🧪 Testing the app…'; step(ui, '🧪 Testing the app: opening it and tapping its buttons');
   let r = await selfTest(m[2]);
   if (!r.errs.length) { step(ui, '✅ It runs with no errors'); badge(r.timeout ? '🧪 Tested: it loads (OMEGA could not finish the tap test).' : '✅ OMEGA tested it: it opens and reacts to taps with no errors.'); ui.wt.textContent = 'Tested the app'; turn.tested = 'ok'; return; }
-  const errText = r.errs.slice(0, 3).join('\n');
   if (cloudOn() && !stopFlag) {
-    ui.wt.textContent = '🛠 Found a bug while testing. Fixing it…'; step(ui, `🐞 Found a bug: ${clip(r.errs[0], 70)}`); step(ui, '🛠 Fixing it and testing again');
-    try {
-      const raw = await cloudChat([{ role: 'system', content: systemPrompt(true, false) }, { role: 'user', content: `This app has a bug. When I ran it and tapped around, I got these errors:\n${errText}\n\nHere is the code:\n\n\`\`\`html\n${m[2]}\n\`\`\`\n\nFix the bug. Give back the WHOLE fixed file in one \`\`\`html block, then one short sentence about what you fixed.` }], { maxTokens: 6000, temperature: 0.2, onText: () => { } });
-      const fx = lastHtml(thinkStrip(raw));
-      if (fx && !stopFlag) {
-        const r2 = await selfTest(fx[2]);
-        if (r2.errs.length < r.errs.length) {
-          turn.text = turn.text.replace(m[0], '```html\n' + fx[2] + '```'); render(ui.ans, turn.text);
-          badge(r2.errs.length ? `🛠 OMEGA fixed some bugs it found. One may be left: ${clip(r2.errs[0], 120)}` : '✅ OMEGA found a bug while testing and fixed it. It now runs with no errors.');
-          ui.wt.textContent = 'Tested and fixed the app'; turn.tested = r2.errs.length ? 'partly' : 'fixed'; return;
-        }
-      }
-    } catch (e) { }
+    // like Claude Code: fix only the lines that cause the error, test again, and try once more if an error is left
+    let code = m[2], errs = r.errs, changed = 0, rounds = 0, quickN = 0;
+    for (let round = 1; round <= 2 && errs.length && !stopFlag; round++) {
+      ui.wt.textContent = round === 1 ? '🛠 Found a bug while testing. Fixing it…' : '🛠 One more bug left. Fixing it too…';
+      step(ui, `🐞 Found a bug: ${clip(errs[0], 70)}`); step(ui, round === 1 ? '🛠 Fixing only the lines that cause it, then testing again' : '🛠 Fixing the bug that is left and testing again');
+      let fx = null;
+      try { fx = await fixBug(code, errs.slice(0, 3).join('\n')); } catch (e) { if (stopFlag) break; }
+      if (!fx || fx.code === code) break;
+      const r2 = await selfTest(fx.code);
+      if (r2.errs.length >= errs.length) break; // the fix didn't help: keep what we had
+      const d = codeDiff(code, fx.code); changed += d.adds + d.dels; rounds = round; if (fx.quick) quickN++;
+      step(ui, `✅ ${fx.quick ? `Small fix: changed ${d.adds + d.dels} line${d.adds + d.dels === 1 ? '' : 's'}` : 'Rewrote the file with the fix'}${r2.errs.length ? ', testing found one more' : ', tested again: no errors'}`);
+      code = fx.code; errs = r2.errs;
+    }
+    if (rounds) {
+      turn.text = turn.text.replace(m[0], () => '```html\n' + code + (code.endsWith('\n') ? '' : '\n') + '```'); render(ui.ans, turn.text);
+      const how = quickN === rounds ? ` (changed ${changed} line${changed === 1 ? '' : 's'})` : '';
+      badge(errs.length ? `🛠 OMEGA fixed some bugs it found${how}. One may be left: ${clip(errs[0], 120)}` : `✅ OMEGA found ${rounds > 1 ? 'bugs' : 'a bug'} while testing and fixed ${rounds > 1 ? 'them' : 'it'}${how}. It now runs with no errors.`);
+      ui.wt.textContent = 'Tested and fixed the app'; turn.tested = errs.length ? 'partly' : 'fixed'; turn.fixRounds = rounds; return;
+    }
   }
   const b = badge(`⚠️ While testing, OMEGA saw an error: ${clip(r.errs[0], 140)} `, 'warn');
   const fixBtn = document.createElement('button'); fixBtn.className = 'btn'; fixBtn.textContent = '🛠 Fix it'; b.appendChild(fixBtn);
@@ -2200,8 +2283,8 @@ async function cloudChatLong(messages, o) {
     const unfinished = o.finish === 'length' && ((all.match(/```/g) || []).length % 2 === 1 || !/[.!?)\]}>`"'*]\s*$/.test(all));
     if (!unfinished || parts >= 6) break;
     if (o.ui) o.ui.wt.textContent = `☁️ Writing a long answer… part ${parts + 1}`;
-    for (let k = 0; k < 3 && Date.now() < cloudCoolUntil; k++) await sleep(8000);
-    cloudCoolUntil = 0;
+    const backupReady = (o.maxTokens || 0) <= 2000 && FREE_BACKUPS.some(b => Date.now() >= (backupCool[b.name] || 0));
+    if (!backupReady) { for (let k = 0; k < 3 && Date.now() < cloudCoolUntil; k++) await sleep(8000); cloudCoolUntil = 0; } // a free backup brain can write the rest right away: no 8-24 s wait
   }
   return (thoughts ? '<think>' + thoughts + '</think>' : '') + all;
 }
@@ -2233,8 +2316,10 @@ async function cloudChatOnce(messages, o) {
   const KEY = o.key != null ? o.key : curKey(); // team mode passes the key; otherwise the key being tried now
   try {
     const prov = o.key != null ? keyProvider(o.key) : cloudProvider();
-    if (prov === 'free' && !hubUp() && Date.now() < cloudCoolUntil) throw Object.assign(new Error('free cloud brain is busy, try again in a minute'), cloudCoolKnown ? { retryAfter: (cloudCoolUntil - Date.now()) / 1000 } : {});
     const free = prov === 'free';
+    const plainMsgs = () => messages.map(m => ({ role: m.role, content: typeof m.content === 'string' ? m.content : m.content.filter(p => p.type === 'text').map(p => p.text).join('\n') }));
+    let early = null; // the free cloud is still cooling down from "too many requests": ask a free backup brain right away instead of waiting
+    if (free && !hubUp() && Date.now() < cloudCoolUntil) { early = await freeBackup(plainMsgs(), o, sig); if (!early) throw Object.assign(new Error('free cloud brain is busy, try again in a minute'), cloudCoolKnown ? { retryAfter: (cloudCoolUntil - Date.now()) / 1000 } : {}); }
     const busyNote = setTimeout(() => { if (o.ui && !o.got) o.ui.wt.textContent = '☁️ The free cloud brain is busy, your answer is on the way…'; }, 9000);
     const textOnly = ms => ms.map(m => ({ role: m.role, content: typeof m.content === 'string' ? m.content : m.content.filter(p => p.type === 'text').map(p => p.text).join('\n') }));
     const deep = !!o.deep; // Think chip on: think harder
@@ -2259,9 +2344,9 @@ async function cloudChatOnce(messages, o) {
     if (EXTRA[prov] && !CLOUD_MODELS[prov]) CLOUD_MODELS[prov] = EXTRA[prov].models.slice();
     const list = CLOUD_MODELS[prov] ? [...new Set([settings.cloudModel && CLOUD_MODELS[prov].includes(settings.cloudModel) ? settings.cloudModel : null, store.get('cloudOk_' + prov), ...CLOUD_MODELS[prov]].filter(Boolean))] : [null];
     const textOnlyMsgs = messages.map(m => ({ role: m.role, content: typeof m.content === 'string' ? m.content : m.content.filter(p => p.type === 'text').map(p => p.text).join('\n') }));
-    let hubName = '';
-    let r = null, used = null;
-    if (free && hubUp()) { // OMEGA's own switchboard first: the strongest free brains
+    let hubName = early ? early.name : '';
+    let r = early ? early.r : null, used = null;
+    if (!r && free && hubUp()) { // OMEGA's own switchboard first: the strongest free brains
       try {
         const h = await fetch(HUB + '/api/chat', { method: 'POST', signal: sig, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: textOnlyMsgs, max_tokens: o.maxTokens, temperature: o.temperature }) });
         if (h.ok && h.body) { r = h; hubName = h.headers.get('X-Omega-Provider') || 'free brain'; }
@@ -2269,7 +2354,8 @@ async function cloudChatOnce(messages, o) {
       } catch (e) { if (sig.aborted) throw e; hubCoolUntil = Date.now() + 15000; }
     }
     if (!r) for (const model of list) {
-      r = await request(model); used = model;
+      try { r = await request(model); } catch (e) { if (sig.aborted || !free) throw e; const b = await freeBackup(textOnlyMsgs, o, sig); if (!b) throw e; r = b.r; hubName = b.name; break; } // the free cloud is down: a backup answers
+      used = model;
       if (r.ok || !CLOUD_MODELS[prov] || ![400, 404, 429, 403, 503].includes(r.status) || r.status === 401) break;
       if (r.status === 400 || r.status === 403) { const body = await r.clone().text().catch(() => ''); if (/api[ _-]?key|invalid.*key|unauth|permission/i.test(body)) break; } // a bad key: don't try every model
       if (r.status === 403 && prov !== 'gemini') break;
@@ -2282,6 +2368,12 @@ async function cloudChatOnce(messages, o) {
         const ids = (ml.data || []).map(x => x.id).filter(id => !/embed|whisper|tts|audio|image|dall|moderation|rerank|ocr|guard/i.test(id));
         for (const model of ids.slice(0, 4)) { r = await request(model); used = model; if (r.ok) { CLOUD_MODELS[prov] = [model, ...CLOUD_MODELS[prov]]; break; } }
       } catch (_) { }
+    }
+    if (free && !hubName && r && !r.ok && [429, 402, 500, 502, 503, 504].includes(r.status)) { // at its limit or broken: ask a free backup brain now instead of waiting
+      let wait = 0; const ra = r.headers.get('retry-after'); try { const j = await r.clone().json(); wait = retryWait(ra, j, (j.error && j.error.message) || j.message || ''); } catch (_) { wait = retryWait(ra, null, ''); }
+      if (!o.bg && (r.status === 429 || r.status === 402)) { cloudCoolUntil = Date.now() + (wait ? wait * 1000 : 45000); cloudCoolKnown = !!wait; }
+      const b = await freeBackup(textOnlyMsgs, o, sig);
+      if (b) { try { await r.body?.cancel(); } catch (_) { } r = b.r; hubName = b.name; if (o.ui && !o.bg) step(o.ui, `↪️ The free cloud brain is at its limit, so the free backup brain (${b.name}) is answering`); }
     }
     if (r.ok && used && CLOUD_MODELS[prov]) store.set('cloudOk_' + prov, used);
     clearTimeout(busyNote);
@@ -2302,6 +2394,7 @@ async function cloudChatOnce(messages, o) {
       if (stopFlag) break;
     }
     o.model = hubName || model || used || '';
+    if (hubName === 'ch.at' && !o.finish || hubName === 'ch.at' && o.finish === 'stop') { if (text.length > 1400 && ((text.match(/```/g) || []).length % 2 === 1 || !/[.!?)\]}>`"'*]\s*$/.test(text))) o.finish = 'length'; } // it caps answers but says "stop": if it looks cut off, ask for the rest
     if (!text.trim() && !stopFlag) throw new Error('empty answer');
     return reason ? '<think>' + reason + '</think>' + text : text;
   } catch (e) { if (sig.aborted && stopFlag) return ''; if (sig.aborted) throw new Error('took too long'); throw e; }
@@ -2700,7 +2793,7 @@ async function send(opts = {}) {
     if (/^(what'?s|whats|what is|what was|what'?s|do you know|do you remember|remember|you remember|tell me)\s+my name\b|^who am i\b|\bwhat(?:'?s| is| was) my name\b/i.test(text) && profile.name) { turn.text = `Your name is ${profile.name}.`; render(ui.ans, turn.text); return; }
     // "what can you do?": a real list of OMEGA's abilities (the brain itself doesn't know them)
     if (!att && /^(?:yo |hey |so |ok |omega,? )*(?:what can (?:you|omega) do|what (?:are|r) (?:your|omega'?s) (?:features|abilities|skills)|what do you do|how do i use (?:you|omega|this)|help|what can i (?:ask|do with) (?:you|omega|this))\??$/i.test(text.trim())) {
-      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\" or \"run node app.js on my PC\". I ask before every step, and saving or running also asks \"Are you sure?\". OMEGA asks before every action.
+      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\" or \"run node app.js on my PC\". I ask before every step, and saving or running also asks \"Are you sure?\". OMEGA asks before every action.
 - **Browse**: say \"go to espn.com\" or paste a link and I read the page for you and show its pictures. Ask \"what's in the pictures on it?\" and I describe them.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Then just say what to change (\"make the button blue\"): I change only those lines and show you what changed, with Undo. Tap Download to save it. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
       render(ui.ans, turn.text); return;
     }
