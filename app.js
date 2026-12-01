@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.22.2';
+const VERSION = '3.22.3';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -2214,7 +2214,9 @@ async function cloudChatOnce(messages, o) {
     if (!r.ok) { let m = 'HTTP ' + r.status, wait = 0; const ra = r.headers.get('retry-after'); try { const j = await r.json(); m = (j.error && j.error.message) || j.message || m; wait = retryWait(ra, j, m); } catch (_) { wait = retryWait(ra, null, ''); } if (r.status === 401 || r.status === 403) m = 'the cloud key is not valid'; if (r.status === 402 && free) m = 'the free cloud is busy right now'; if (r.status === 429) m = 'free limit reached for now'; if ((r.status === 429 || r.status === 402) && wait && free && !hubName && !o.bg) { cloudCoolUntil = Date.now() + wait * 1000; cloudCoolKnown = true; } throw Object.assign(new Error(m), wait ? { retryAfter: wait } : {}); }
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', text = '', reason = '', model = '', inThought = false;
     while (true) {
-      const { done, value } = await rd.read(); if (done) break;
+      const { done, value, stalled } = await (text.trim() ? Promise.race([rd.read(), sleep(o.stallMs || 12000).then(() => ({ done: true, stalled: true }))]) : rd.read()); // the answer already came but the stream never closes: don't keep you waiting
+      if (stalled) { try { rd.cancel().catch(() => { }); } catch (_) { } break; }
+      if (done) break;
       buf += dec.decode(value, { stream: true }); const lines = buf.split('\n'); buf = lines.pop();
       for (const ln of lines) {
         const l = ln.trim(); if (!l.startsWith('data:')) continue; const d = l.slice(5).trim(); if (d === '[DONE]') continue;
@@ -2255,7 +2257,7 @@ async function answerInCloud(text, live, att, ui, turn, media = []) {
   const compact = codeMode && cloudProvider() === 'free' && !hubReady() ? '\n\nKeep the html file compact so it fits in one reply: short CSS, short variable names, no comments, under about 2,500 characters if you can.' : '';
   const messages = [{ role: 'system', content: systemPrompt(codeMode, !!live) + compact }, ...hist, { role: 'user', content: user }];
   const quick = !codeMode && !media.length && !att && !live && isCasual(text); // small talk: fastest brain only, answers in about a second
-  const t0 = Date.now(), o = { ui, deep: thinkOn() && !quick, fast: quick, maxTokens: codeMode ? 6000 : quick ? 300 : 2000, temperature: codeMode ? 0.3 : 0.6, onText: out => { showThoughts(ui, out, t0); render(ui.ans, thinkStrip(out), true); toBottom(); } };
+  const t0 = Date.now(), o = { ui, deep: thinkOn() && !quick, fast: quick, stallMs: codeMode ? 25000 : 6000, maxTokens: codeMode ? 6000 : quick ? 300 : 2000, temperature: codeMode ? 0.3 : 0.6, onText: out => { showThoughts(ui, out, t0); render(ui.ans, thinkStrip(out), true); toBottom(); } };
   render(ui.ans, '', true); if (window.OMEGA) window.OMEGA.lastPrompt = messages;
   let raw;
   if (memPending) { ui.wt.textContent = '🧠 Saving a memory first…'; await Promise.race([memPending, sleep(12000)]); } // the free cloud answers one thing at a time

@@ -70,6 +70,19 @@ const p = require('puppeteer-core');
   await pg.reload(); await new Promise(r => setTimeout(r, 3500));
   r = await ask('explain how tides work');
   check('a fast favorite brain: no backup is asked (no extra calls)', r.calls.join() === 'gemini:draft' && r.a === 'gemini answer.', r.calls);
+  // 4. the free cloud sends the whole answer but never closes the stream (live site: 2 s answer, 52 s spinner)
+  const pg2 = await b.newPage(); pg2.on('pageerror', e => errs.push(e.message));
+  await pg2.evaluateOnNewDocument(() => { const real = window.fetch; window.fetch = (u, opt) => { if (/text\.pollinations\.ai\/openai/.test(String(u))) { const body = JSON.parse(opt.body); const s0 = body.messages[0].content || '';
+      if (/manage long-term memory|decide which of the user's tools|standalone web search/.test(s0)) return Promise.resolve(new Response('data: {"choices":[{"delta":{"content":"{}"}}]}\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } }));
+      const st = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('data: ' + JSON.stringify({ model: 'm', choices: [{ delta: { content: 'Shelly is a cute name.' } }] }) + '\n\n')); } }); // never closes
+      return Promise.resolve(new Response(st, { headers: { 'content-type': 'text/event-stream' } })); } return real(u, opt); }; });
+  await pg2.setRequestInterception(true); pg2.on('request', r => { const u = r.url(); if (/^https:\/\//.test(u) && !/localhost/.test(u)) return r.respond({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '' }); r.continue(); });
+  await pg2.goto(process.argv[2]); await new Promise(r => setTimeout(r, 3500));
+  await pg2.evaluate(() => { const t = document.querySelector('#input'); t.value = 'name for a pet turtle'; t.dispatchEvent(new Event('input')); document.querySelector('#send').click(); });
+  let t2 = Date.now(); await new Promise(r => setTimeout(r, 300)); while (Date.now() - t2 < 60000 && await pg2.evaluate(() => document.querySelector('#send').getAttribute('aria-label') !== 'Send')) await new Promise(r => setTimeout(r, 100));
+  t2 = Date.now() - t2; const a2 = await pg2.evaluate(() => [...document.querySelectorAll('.bot .ans')].pop().textContent);
+  check('a stream that never closes: OMEGA finishes ~6 s after the last word (not forever)', t2 < 9000 && a2 === 'Shelly is a cute name.', t2 + ' ' + a2);
+  console.log('TIMING stuck stream: done', t2, 'ms');
   console.log(fails ? `FAILS: ${fails}` : 'FAILS: 0', 'errors', errs.length ? errs.join(' | ') : 'none');
   await b.close(); process.exit(fails || errs.length ? 1 : 0);
 })();

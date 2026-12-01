@@ -5,6 +5,10 @@
 - Everything stays free ($0), works on his iPhone (Safari), and no keys ever go in this repo.
 - **Look and feel like ChatGPT / Apple, not "AI-made".** Apple system font, neutral greys, iOS blue, iOS bottom sheets, no emoji in status lines. Clean and plain: no emoji on buttons (simple line icons), no big logo tiles or heavy cards, quiet colors, one accent used sparingly. Every new screen must match this.
 
+## Nov 30, 2026, 11:40 PM (LA) – 3.22.3
+- Found on the live site: the answer showed in 2 s but the spinner kept going for 52 s, because the free cloud sometimes never closes its stream. Now if no new words come for 6 s after the answer (25 s in Code mode), OMEGA finishes right there. Test: stuck stream → done in 6.1 s instead of waiting forever.
+- All 26 tests pass, 0 failures.
+
 ## Nov 30, 2026, 11:15 PM (LA) – 3.22.2 (Kevin: "even if I pick a model it shouldn't take forever")
 - OMEGA never waits forever on one brain anymore. If your saved/favorite brain hasn't said a word after about 4.5 s (8 s with Think on, 2.5 s for small talk), OMEGA asks a second brain at the same time (your next key, or the free cloud brain) and keeps whichever starts talking first. The slow one is cancelled.
 - If your brain is already answering, nothing extra happens (no extra calls).
