@@ -8,7 +8,7 @@ const p = require('puppeteer-core');
   await pg.emulate({ viewport: { width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1' });
   const sse = (t, fin = 'stop') => 'data: ' + JSON.stringify({ model: 'm', choices: [{ delta: { content: t }, finish_reason: fin }] }) + '\n\ndata: [DONE]\n\n';
   const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
-  const log = []; let polliBusy = 0, chatState = 'ok', llm7State = 'ok', chatAnswers = [];
+  const log = []; let polliBusy = 0, polliDelay = 0, chatState = 'ok', llm7State = 'ok', chatAnswers = [];
   const gtaCalls = [], wearCalls = [], routerSys = [];
   const S = { type: 'string' };
   const gtaTools = [
@@ -49,6 +49,7 @@ const p = require('puppeteer-core');
       if (/long-term memory|standalone web search/.test(sys)) return r.respond({ status: 200, contentType: 'text/event-stream', headers: H, body: sse('{"add":[]}') });
       log.push('polli' + (body.max_tokens > 2000 ? ':BIG' : ''));
       if (polliBusy > 0) { polliBusy--; return r.respond({ status: 429, contentType: 'application/json', headers: H, body: JSON.stringify({ error: { message: 'Queue full for IP. Please retry after 31s.' } }) }); }
+      if (polliDelay) return void setTimeout(() => r.respond({ status: 200, contentType: 'text/event-stream', headers: H, body: sse('Main free cloud answer.') }).catch(() => { }), polliDelay); // stuck in its queue
       return r.respond({ status: 200, contentType: 'text/event-stream', headers: H, body: sse('Main free cloud answer.') }); }
     if (/^https:\/\//.test(u) && !/localhost/.test(u)) return r.respond({ status: 404, headers: H, body: '' });
     r.continue(); });
@@ -82,6 +83,16 @@ const p = require('puppeteer-core');
   // 5. the free cloud works: the backups are never asked
   r = await ask('what is the capital of peru');
   check('free cloud fine: only the free cloud is asked', r.calls.join() === 'polli' && /Main free cloud answer/.test(r.a), r.calls);
+  // 5b. the free cloud doesn't say "busy" but sits in its queue for 30 s (seen live: 47 s): after 5 s the backup is asked too
+  await pg.evaluate(() => location.reload()); await new Promise(r => setTimeout(r, 4000)); await pg.evaluate(() => { window.__omegaNoMemory = 1; }); // forget that the backups were down in step 4
+  polliDelay = 30000; r = await ask('explain in 2 sentences why the sky is blue');
+  check('free cloud stuck in its queue: after ~5 s the backup is asked too and answers', /Backup answer from ch\.at/.test(r.a) && r.calls.join() === 'polli,ch.at', r.calls);
+  check('…answer in about 5 s instead of 30 s', r.ms > 4500 && r.ms < 9000, r.ms);
+  check('…and the steps say why', /slow to start/.test(r.steps) && /answered first/.test(r.steps), r.steps);
+  console.log('TIMING free cloud stuck in its queue for 30 s: answer in', r.ms, 'ms');
+  polliDelay = 3000; r = await ask('name a fruit that is red');
+  check('a free cloud that starts within 5 s is not doubled up (no backup call)', r.calls.join() === 'polli' && /Main free cloud/.test(r.a), r.calls);
+  polliDelay = 0;
   // 6. Code mode (long apps): never sent to the capped backups
   await pg.evaluate(() => location.reload()); await new Promise(r => setTimeout(r, 4000)); await pg.evaluate(() => { window.__omegaNoMemory = 1; window.__omegaNoSelfTest = 1; document.querySelector('#codeChip').click(); });
   polliBusy = 1; r = await ask('make a snake game');

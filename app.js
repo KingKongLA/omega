@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.25.0';
+const VERSION = '3.25.1';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -2211,8 +2211,33 @@ async function editVideo(text, files, ui, turn) {
 // The free cloud stops each answer after about 800 words-pieces. For long answers (whole apps and games),
 // OMEGA asks it to keep going and stitches the parts together, so the code comes out complete.
 // your key's brain first; if it fails (free limit reached, key problem), the free no-key cloud brain answers instead
+// 3.25.0: the free cloud sometimes queues you behind your own last question for 30-50 s without saying "busy" (seen live).
+// If it hasn't said a word after a few seconds, ask a free backup brain too and keep whichever starts talking first.
+async function freeHedged(messages, o) {
+  const hasPics = messages.some(m => Array.isArray(m.content) && m.content.some(p => p.type === 'image_url'));
+  if (hasPics || o.bg || o.noHedge || (o.maxTokens || 0) > 2000 || hubReady() || !FREE_BACKUPS.some(b => Date.now() >= (backupCool[b.name] || 0))) return cloudChatLong(messages, o);
+  const HEDGE = o.hedgeMs || (o.fast ? 2500 : o.deep ? 8000 : 5000), runs = []; let winner = null;
+  const go = i => { const can = [], oi = { ...o, cancel: can, _out: o, ...(i ? { _backupOnly: true } : {}), onText: t => { if (winner == null && thinkStrip(t).trim()) { winner = i; runs.forEach((r, j) => { if (j !== i && r) { r.cancelled = true; r.can.forEach(f => f()); } }); } if (winner === i) o.onText(t); } };
+    runs[i] = { can, cancelled: false }; return cloudChatLong(messages, oi).then(r => ({ r, oi, i })); };
+  if (o.cancel) o.cancel.push(() => runs.forEach(r => r && r.can.forEach(f => f())));
+  const p0 = go(0);
+  const first = await Promise.race([p0.then(x => ({ ok: x }), e => ({ err: e })), sleep(HEDGE).then(() => null)]);
+  if (first && first.ok) return first.ok.r;
+  if (first && first.err) throw first.err;
+  if (winner != null || stopFlag) return (await p0).r; // it's already talking: let it finish
+  if (o.ui) { step(o.ui, '⏱ The free cloud brain is slow to start, asking the free backup brain too'); o.ui.wt.textContent = '☁️ Asking a faster brain too…'; }
+  const p1 = go(1);
+  const res = await new Promise((resolve, reject) => { const st = [null, null];
+    const decide = () => { if (winner != null && st[winner]) { if (st[winner].ok) return resolve(st[winner].ok); winner = null; }
+      if (winner == null) { const i = st.findIndex(x => x && x.ok); if (i >= 0) { winner = i; return resolve(st[i].ok); } }
+      if (st[0] && st[1]) reject((st[0] && st[0].err) || (st[1] && st[1].err)); };
+    [p0, p1].forEach((p, i) => p.then(x => { st[i] = { ok: x }; decide(); }, e => { st[i] = { err: e }; decide(); })); });
+  o.model = res.oi.model || o.model; o.finish = res.oi.finish; if (o.ui && res.i) step(o.ui, `⚡ The free backup brain (${res.oi.model || 'backup'}) answered first`);
+  return res.r;
+}
 async function cloudChat(messages, o) {
   const keys = usableKeys();
+  if (!keys.length && !o._fb) return freeHedged(messages, o);
   if (!keys.length || o._fb) return cloudChatLong(messages, o);
   const hasPics = messages.some(m => Array.isArray(m.content) && m.content.some(p => p.type === 'image_url'));
   // the key that worked last time goes first, then the rest in the order you saved them (photos: only keys that can see)
@@ -2319,7 +2344,8 @@ async function cloudChatOnce(messages, o) {
     const free = prov === 'free';
     const plainMsgs = () => messages.map(m => ({ role: m.role, content: typeof m.content === 'string' ? m.content : m.content.filter(p => p.type === 'text').map(p => p.text).join('\n') }));
     let early = null; // the free cloud is still cooling down from "too many requests": ask a free backup brain right away instead of waiting
-    if (free && !hubUp() && Date.now() < cloudCoolUntil) { early = await freeBackup(plainMsgs(), o, sig); if (!early) throw Object.assign(new Error('free cloud brain is busy, try again in a minute'), cloudCoolKnown ? { retryAfter: (cloudCoolUntil - Date.now()) / 1000 } : {}); }
+    if (free && o._backupOnly) { early = await freeBackup(plainMsgs(), o, sig); if (!early) throw new Error('no free backup brain right now'); }
+    else if (free && !hubUp() && Date.now() < cloudCoolUntil) { early = await freeBackup(plainMsgs(), o, sig); if (!early) throw Object.assign(new Error('free cloud brain is busy, try again in a minute'), cloudCoolKnown ? { retryAfter: (cloudCoolUntil - Date.now()) / 1000 } : {}); }
     const busyNote = setTimeout(() => { if (o.ui && !o.got) o.ui.wt.textContent = '☁️ The free cloud brain is busy, your answer is on the way…'; }, 9000);
     const textOnly = ms => ms.map(m => ({ role: m.role, content: typeof m.content === 'string' ? m.content : m.content.filter(p => p.type === 'text').map(p => p.text).join('\n') }));
     const deep = !!o.deep; // Think chip on: think harder

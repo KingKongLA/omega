@@ -5,13 +5,14 @@
 - Everything stays free ($0), works on his iPhone (Safari), and no keys ever go in this repo.
 - **Look and feel like ChatGPT / Apple, not "AI-made".** Apple system font, neutral greys, iOS blue, iOS bottom sheets, no emoji in status lines. Clean and plain: no emoji on buttons (simple line icons), no big logo tiles or heavy cards, quiet colors, one accent used sparingly. Every new screen must match this.
 
-## Dec 1, 2026, 6:45 AM (LA) – 3.25.0
+## Dec 1, 2026, 7:30 AM (LA) – 3.25.0 / 3.25.1
 - Faster when the free cloud brain is busy: OMEGA now has 2 free backup brains (ch.at, then LLM7), no key, no account. When the main free brain says "at my limit, retry after 31 s", a backup answers right away instead. Test (busy cloud mocked): answer 20.6 s → 0.25 s. While the main brain cools down, the next questions go straight to the backup. Backups are only used for normal answers (they cut long answers short), never for long Code mode apps, and if a backup stops early on a long answer OMEGA asks it for the rest.
+- 3.25.1 (found on the live site): the 2nd question took 47 s because the free cloud quietly kept it in its line without saying "busy". Now if it hasn't said a word after 5 s, OMEGA asks the backup brain too and keeps whichever talks first. Test (stuck 30 s, mocked): 30 s → 5.2 s. If the free cloud starts within 5 s, nothing extra is asked.
 - New free connector: 🎮 **GTA 6 Guide** (unofficial Tipline guide, every fact has its source): cheat codes with the button order, safe codes, missions, fastest cars, characters and release times. ☰ → Plug-ins → Add more → Add on GTA 6 Guide. Ask "gta 6 cheats for ammo" or "safe codes in gta 6".
 - New free connector: 👕 **OutfitMaker**: what to wear today or tomorrow for the weather and where you're going (school, work, a date, a party). Temperatures in °F. Ask "what should I wear tomorrow for a date".
 - Faster: when you clearly ask for one of these two, OMEGA goes straight to the right tool, skipping the "which tool?" brain call (that call takes 0.4 to 8 s on the free cloud).
 - Code mode works more like Claude Code: when OMEGA tests an app it made and finds a bug, it now sends a small fix (only the broken lines), tests again, and fixes a second bug if one is left. It shows each fix in the steps ("Small fix: changed 2 lines"). If a small fix doesn't fit, it rewrites the file like before. Test with 2 bugs: 395 characters written instead of 4,418 (11× less, so the fix arrives much faster on the free cloud).
-- Tests: new backup.js (28 checks) and selffix.js (13 checks); travel.js and agent.js now turn the backup brains off so they still test the "keep trying the busy cloud" path. All 31 tests pass, 0 failures.
+- Tests: new backup.js (33 checks) and selffix.js (13 checks); travel.js and agent.js now turn the backup brains off so they still test the "keep trying the busy cloud" path. All 31 tests pass, 0 failures.
 
 ## Dec 1, 2026, 3:15 AM (LA) – 3.24.0 to 3.24.2
 - OMEGA Bridge 0.2 (step 4 of "OMEGA uses your PC"): OMEGA can now **save files** and **run commands or programs** on your PC ("save this shopping list as list.txt on my PC", "run node app.js on my PC"). Every time it asks **Allow once**, then **"Are you sure?"**. There is no "Always allow" for these, and your PC itself refuses without that second yes.
