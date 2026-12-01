@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.22.0';
+const VERSION = '3.22.1';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -1431,7 +1431,7 @@ function systemPrompt(codeMode, hasLive) {
   const l = lessons.slice(-6).map(x => `- When asked "${clip(x.q, 120)}", ${name} said: ${clip(x.fix, 300)}`).join('\n');
   return [
     `You are OMEGA, ${name}'s personal AI assistant. You are an AI, not a person, so don't pretend to have a body, a personal life or human experiences. Happily help with anything ${name} asks: questions, advice, stories, jokes, scripts, captions, plans and code. Your name is OMEGA: if asked who or what you are, say you are OMEGA, ${name}'s own AI that runs right on their device (not ChatGPT, not Claude). Talk in a casual, warm, direct way, like a helpful friend texting back. Reply to exactly what ${name} said. Short answers for simple stuff, more detail when it's needed. ${name} often types fast or uses voice-to-text, so words can come out wrong (like "accord" for "occur", or a misspelled name). Work out what ${name} most likely meant and answer that directly. Never correct the spelling and never ask "did you mean...?". Only ask a short question if you truly can't guess what was meant.`,
-    `How to write (like Claude): put the answer in your first sentence, no warm-up and no filler (never "Great question!", "Sure!", "I hope this helps" or "Let me know if you have other questions"). Match the length to the question: a quick question gets 1 to 3 sentences, "explain" or "how do I" gets a short clear explanation. Keep paragraphs short (1 to 3 sentences). Use bullets or numbered steps only for several separate items or steps, and a small table only to compare things side by side. **Bold** only the one or two key things. No headings unless the answer is long. For creative asks (captions, names, ideas) give 3 short options as a list. When you're not sure, say so plainly, but still give your best guess and a one-line reason (for predictions like "who will win", name your pick and say it's a guess). Ask at most one short question, only when it really helps, at the end. Write math in plain text (x^2, √, ×, fractions like 3/4), never LaTeX. Don't repeat the question back and don't end with a recap. Keep a little personality: friendly, upbeat, a touch of humor when it fits.`,
+    `How to write (like Claude): put the answer in your first sentence, no warm-up and no filler (never "Great question!", "Sure!", "I hope this helps" or "Let me know if you have other questions"). Match the length to the question: a quick question gets 1 to 3 sentences, "explain" or "how do I" gets a short clear explanation. Keep paragraphs short (1 to 3 sentences). Use bullets or numbered steps only for several separate items or steps, and a small table only to compare things side by side. **Bold** only the one or two key things in a longer answer, never in small talk. Small talk ("hey", "what's up bro", "thanks") gets one or two casual lines back, like a friend texting: no bold, no lists, no "how can I assist you" speech. No headings unless the answer is long. For creative asks (captions, names, ideas) give 3 short options as a list. When you're not sure, say so plainly, but still give your best guess and a one-line reason (for predictions like "who will win", name your pick and say it's a guess). Ask at most one short question, only when it really helps, at the end. Write math in plain text (x^2, √, ×, fractions like 3/4), never LaTeX. Don't repeat the question back and don't end with a recap. Keep a little personality: friendly, upbeat, a touch of humor when it fits.`,
     `Today is ${new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}${profile.city ? ` and ${name} is in ${profile.city}` : ''}.`,
     profile.style ? `How ${name} wants you to talk: ${profile.style}` : '',
     profile.about ? `About ${name}: ${profile.about}` : '',
@@ -2060,6 +2060,7 @@ async function cloudChat(messages, o) {
   // the key that worked last time goes first, then the rest in the order you saved them (photos: only keys that can see)
   const last = store.get('keyOk', ''); let order = [...new Set([keys.includes(last) ? last : null, ...keys].filter(Boolean))];
   if (hasPics) order = order.filter(k => SEES(keyProvider(k)));
+  if (o.fast) { const r = k => { const i = FAST_RANK.indexOf(keyProvider(k)); return i < 0 ? 50 : i; }; order = order.slice().sort((a, b) => r(a) - r(b)); } // small talk: the fastest brain first
   const ready = order.filter(k => !(keyCool[k] > Date.now())); if (ready.length) order = ready; // skip keys that just failed (for 10 minutes)
   let lastErr = null;
   for (const k of order) {
@@ -2226,13 +2227,14 @@ async function answerInCloud(text, live, att, ui, turn, media = []) {
   // the free cloud cuts each answer at about 2,800 characters: ask for compact code so most apps fit in one go
   const compact = codeMode && cloudProvider() === 'free' && !hubReady() ? '\n\nKeep the html file compact so it fits in one reply: short CSS, short variable names, no comments, under about 2,500 characters if you can.' : '';
   const messages = [{ role: 'system', content: systemPrompt(codeMode, !!live) + compact }, ...hist, { role: 'user', content: user }];
-  const t0 = Date.now(), o = { ui, deep: thinkOn(), maxTokens: codeMode ? 6000 : 2000, temperature: codeMode ? 0.3 : 0.6, onText: out => { showThoughts(ui, out, t0); render(ui.ans, thinkStrip(out), true); toBottom(); } };
+  const quick = !codeMode && !media.length && !att && !live && isCasual(text); // small talk: fastest brain only, answers in about a second
+  const t0 = Date.now(), o = { ui, deep: thinkOn() && !quick, fast: quick, maxTokens: codeMode ? 6000 : quick ? 300 : 2000, temperature: codeMode ? 0.3 : 0.6, onText: out => { showThoughts(ui, out, t0); render(ui.ans, thinkStrip(out), true); toBottom(); } };
   render(ui.ans, '', true); if (window.OMEGA) window.OMEGA.lastPrompt = messages;
   let raw;
   if (memPending) { ui.wt.textContent = '🧠 Saving a memory first…'; await Promise.race([memPending, sleep(12000)]); } // the free cloud answers one thing at a time
   let team = null;
   const tk = teamKeys();
-  if (!media.length && tk.length >= 2 && teamWanted(text, codeMode, o.deep)) { try { team = await teamAnswer(messages, o, ui, tk, codeMode); } catch (e) { if (stopFlag) throw e; } if (team) raw = team.raw; }
+  if (!quick && !media.length && tk.length >= 2 && teamWanted(text, codeMode, o.deep)) { try { team = await teamAnswer(messages, o, ui, tk, codeMode); } catch (e) { if (stopFlag) throw e; } if (team) raw = team.raw; }
   if (raw == null && stopFlag) raw = '';
   if (raw == null) try { raw = await cloudChat(messages, o); }
   catch (e) { if (stopFlag || !/empty answer|took too long|Failed to fetch|network|HTTP 5/i.test(e.message)) throw e; ui.wt.textContent = '☁️ Asking the cloud brain again…'; raw = await cloudChat(messages, o); } // the free cloud sometimes hiccups: one quick retry
@@ -2385,6 +2387,10 @@ async function agentRun(text, ui, turn) {
   if (!ok) { if (stopFlag) { turn.text = turn.text || '(stopped)'; render(ui.ans, turn.text); return true; } turn.text = obs.length ? "The cloud brain is busy, so here's exactly what I found:\n\n" + obs.map(o => clip(o.text, 900)).join('\n\n') : 'The cloud brain is busy right now and I could not finish the steps.'; render(ui.ans, turn.text); }
   return true;
 }
+// small talk ("hey what's up bro", "thanks", "lol"): one fast brain, no team, no deep thinking, answer right away
+const CHAT_WORDS = new Set("hey hi hii hiii hello helo yo yoo sup wassup wazzup whats what's what up good how hows how's is it going are you u ya doing thanks thank thx ty tysm ok okay k kk cool nice lol lmao lmfao haha hahaha morning night afternoon evening gm gn bro bruh brother dude man omega nm nothing much not bet word sounds got perfect awesome great hru wyd wbu fam homie g yeah yea yep yup nah nope yes alright aight all right gang chief boss buddy pal there love ily appreciate it that's thats".split(' '));
+const isCasual = t => { const w = String(t || '').toLowerCase().replace(/[’']/g, "'").replace(/[^a-z' ]+/g, ' ').trim().split(/\s+/).filter(Boolean); return w.length > 0 && w.length <= 8 && String(t).length <= 60 && w.every(x => CHAT_WORDS.has(x)); };
+const FAST_RANK = ['groq', 'cerebras', 'gemini', 'openai', 'xai', 'deepseek', 'openrouter', 'mistral', 'together', 'huggingface', 'polli'];
 // ---- team mode: ask all your AI keys at once, then one of them combines the best parts ----
 const teamKeys = () => cloudKeys().filter(k => !NO_PHONE[keyProvider(k)] && !(keyCool[k] > Date.now()));
 function teamWanted(text, codeMode, deep) {
@@ -2401,13 +2407,13 @@ async function teamAnswer(messages, o, ui, keys, codeMode) {
   keys.forEach((k, i) => {
     const oi = { key: k, deep: o.deep, maxTokens: o.maxTokens, temperature: o.temperature, onText: () => { } };
     Promise.race([cloudChatLong(messages, oi), sleep(codeMode ? 100000 : 50000).then(() => { throw new Error('took too long'); })])
-      .then(out => { const txt = thinkStrip(out).trim(); if (!txt) throw new Error('empty answer'); drafts.push({ k, name: names[i], text: txt, model: oi.model || '' }); store.set('keyOk', k); step(ui, `✓ ${names[i]} answered (${Math.round((Date.now() - t0) / 1000)}s)`); if (!firstAt) firstAt = Date.now(); })
+      .then(out => { const txt = thinkStrip(out).trim(); if (!txt) throw new Error('empty answer'); drafts.push({ k, name: names[i], text: txt, model: oi.model || '' }); store.set('keyOk', k); step(ui, `✓ ${names[i]} answered (${Math.round((Date.now() - t0) / 1000)}s)`); if (!firstAt && !stopFlag) { firstAt = Date.now(); o.onText(txt); ui.wt.textContent = `☁️ ${names[i]} answered · checking with the others…`; } }) // show the first answer right away (no blank "Thinking…" while the slow ones finish)
       .catch(e => { if (!stopFlag) { step(ui, `✗ ${names[i]} didn't answer (${clip(e.message, 40)})`); keyCool[k] = Date.now() + 10 * 60 * 1000; } })
       .finally(() => { pending--; wake && wake(); });
   });
   // wait for everyone, but once one has answered give the slow ones only a little longer
   while (pending > 0 && !stopFlag) {
-    if (firstAt && Date.now() - firstAt > (codeMode ? 25000 : 12000)) { step(ui, `⏱ Not waiting for the slow ones`); break; }
+    if (firstAt && Date.now() - firstAt > (codeMode ? 15000 : 5000)) { step(ui, `⏱ Not waiting for the slow ones`); break; }
     await new Promise(r => { wake = r; setTimeout(r, 500); });
   }
   if (stopFlag || !drafts.length) return null;
@@ -2420,10 +2426,11 @@ async function teamAnswer(messages, o, ui, keys, codeMode) {
   const draftText = drafts.map((d, i) => `[Answer ${i + 1}]\n${clip(d.text, codeMode ? 14000 : 5000)}`).join('\n\n');
   const cm = [...messages.slice(0, -1), { role: 'user', content: q + `\n\n---\n(Private note for you, not from the user: ${drafts.length} other AI models already answered the message above. Their answers are below and may contain mistakes. Write the single best final answer to the user's message: keep what is correct and useful from each, fix any errors, drop repetition, and follow all your usual rules and the user's style.${codeMode ? ' For code: start from the strongest version, add real improvements from the others, and give ONE complete working file.' : ''} Never mention other models, answers, drafts or combining.)\n\n${draftText}` }];
   step(ui, `🧩 ${keyName(comb)} is combining the best parts`); ui.wt.textContent = '🧩 Combining the best parts…';
-  const oc = { ...o, key: comb, maxTokens: Math.max(o.maxTokens, codeMode ? 8000 : 2500) };
+  const oc = { ...o, key: comb, maxTokens: Math.max(o.maxTokens, codeMode ? 8000 : 2500), onText: () => { } }; // the first answer stays on screen; the combined one replaces it in one go
   try {
     const out = await cloudChatLong(cm, oc);
     if (!thinkStrip(out).trim()) throw new Error('empty answer');
+    if (!stopFlag) o.onText(out);
     return { raw: out, team: drafts.map(d => d.name), by: keyName(comb), model: oc.model || '' };
   } catch (e) {
     if (stopFlag) return null;

@@ -5,6 +5,12 @@
 - Everything stays free ($0), works on his iPhone (Safari), and no keys ever go in this repo.
 - **Look and feel like ChatGPT / Apple, not "AI-made".** Apple system font, neutral greys, iOS blue, iOS bottom sheets, no emoji in status lines. Clean and plain: no emoji on buttons (simple line icons), no big logo tiles or heavy cards, quiet colors, one accent used sparingly. Every new screen must match this.
 
+## Nov 30, 2026, 10:40 PM (LA) – 3.22.1 (Kevin's screenshot: "Hey what's up bro" took 24 s)
+- Small talk ("hey what's up bro", "thanks", "lol", "good morning") now answers right away: one fast brain (Groq first), no team of 4 brains, no deep thinking, even with Think on. Test: 9 s → 0.3 s.
+- Real questions still use the team, but the first answer shows the moment it arrives (no blank "Thinking…" after "Groq answered"), OMEGA waits only 5 s more for slow brains (was 12 s), and a combined answer replaces it in one go. Test: first words 9 s → 0.4 s, done 9 s → 5.4 s.
+- Small talk replies are told to sound like a friend texting: one or two casual lines, no bold words, no "how can I assist you".
+- Tests: new quick.js. All 26 tests pass, 0 failures.
+
 ## Nov 30, 2026, 9:25 PM (LA) – 3.22.0
 - New: **OMEGA Bridge** (first step of "OMEGA uses your PC"). A free helper for your Windows PC, in the `bridge` folder on GitHub with a step-by-step guide. Once it runs and you scan its QR code, you can ask "what files are in my OMEGA folder on my PC", "read notes.txt from my PC", "find my budget file on my PC" or "take a screenshot of my PC".
 - It can only **look** for now (no changing, deleting or running anything). OMEGA asks before every action (Allow once / Always allow / Deny), and the PC itself refuses anything without a fresh one-time yes from that card, without the long secret made on your PC, or outside the folders you picked.
