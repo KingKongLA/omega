@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.26.2';
+const VERSION = '3.27.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -110,13 +110,19 @@ const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim()
 function mdBlock(t) {
   let h = '', list = null, para = [];
   const flushP = () => { if (para.length) { h += '<p>' + para.map(inline).join('<br>') + '</p>'; para = []; } };
-  const flushL = () => { if (list) { h += `<${list.t}${list.start > 1 ? ` start="${list.start}"` : ''}>` + list.items.map(x => '<li>' + inline(x) + '</li>').join('') + `</${list.t}>`; list = null; } };
+  const listHtml = L => `<${L.t}${L.start > 1 ? ` start="${L.start}"` : ''}>` + L.items.map(x => '<li>' + x.x.split('\n').map(inline).join('<br>') + (x.sub ? listHtml(x.sub) : '') + '</li>').join('') + `</${L.t}>`;
+  const flushL = () => { if (list) { h += listHtml(list); list = null; } };
+  const ITEM = /^(\s*)(?:([-*•])|(\d+)[.)])\s+(.*)/; // 3.27.0: nested lists (an indented "- sub" under a "1. step") stay nested, like Claude's answers
+  const addItem = (ind, t, start, text) => {
+    if (list && ind >= list.ind + 2 && list.items.length) { const last = list.items[list.items.length - 1]; if (!last.sub || last.sub.t !== t) last.sub = { t, items: [], start }; last.sub.items.push({ x: text }); return; }
+    if (!list || list.t !== t) { flushL(); list = { t, items: [], start, ind }; } list.items.push({ x: text });
+  };
   const nextLine = i => { while (i < lines.length && !lines[i].trim()) i++; return lines[i] || ''; };
   const lines = t.split('\n');
   for (let li = 0; li < lines.length; li++) {
     const raw = lines[li]; const l = raw.trimEnd(); let m;
     if (/^\s*(\\\[|\\\]|\$\$)\s*$/.test(l)) continue; // LaTeX math fences: just show the math
-    if (!l.trim()) { flushP(); const nx = nextLine(li + 1); if (!(list && (list.t === 'ol' ? /^\s*\d+[.)]\s+/ : /^\s*[-*•]\s+/).test(nx))) flushL(); continue; } // "1. …" blank line "2. …" stays one list (it used to restart at 1)
+    if (!l.trim()) { flushP(); const nx = nextLine(li + 1), nm = nx.match(ITEM); if (!(list && nm && (nm[1].length >= list.ind + 2 || (list.t === 'ol' ? nm[3] : nm[2])))) flushL(); continue; } // "1. …" blank line "2. …" stays one list (it used to restart at 1)
     if ((m = l.match(/^\s*!\[([^\]]*)\]\((https:\/\/image\.pollinations\.ai\/[^)\s]+)\)\s*$/))) { flushP(); flushL(); h += `<div class="genimg" data-src="${esc(m[2])}" data-alt="${esc(m[1])}"><div class="ph"><span class="spinner"></span> Making your picture…</div></div>`; continue; }
     if (/^\s*\|.*\|\s*$/.test(l) && li + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[li + 1])) {
       flushP(); flushL(); const head = cells(l); li += 2; const rows = [];
@@ -126,8 +132,8 @@ function mdBlock(t) {
     if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l)) { flushP(); flushL(); h += '<hr>'; continue; }
     if ((m = l.match(/^\s*>\s?(.*)/))) { flushP(); flushL(); h += '<blockquote>' + inline(m[1]) + '</blockquote>'; continue; }
     if ((m = l.match(/^#{1,6}\s+(.*)/))) { flushP(); flushL(); h += '<h3>' + inline(m[1]) + '</h3>'; continue; }
-    if ((m = l.match(/^\s*[-*•]\s+(.*)/))) { flushP(); if (!list || list.t !== 'ul') { flushL(); list = { t: 'ul', items: [] }; } list.items.push(m[1]); continue; }
-    if ((m = l.match(/^\s*(\d+)[.)]\s+(.*)/))) { flushP(); if (!list || list.t !== 'ol') { flushL(); list = { t: 'ol', items: [], start: +m[1] }; } list.items.push(m[2]); continue; }
+    if ((m = l.match(ITEM))) { flushP(); addItem(m[1].length, m[2] ? 'ul' : 'ol', m[3] ? +m[3] : 1, m[4]); continue; }
+    if (list && !para.length && /^\s{2,}\S/.test(l)) { const last = list.items[list.items.length - 1], tgt = last.sub ? last.sub.items[last.sub.items.length - 1] : last; tgt.x += '\n' + l.trim(); continue; } // an indented line under a list item belongs to it
     flushL(); para.push(l);
   }
   flushP(); flushL(); return h;
@@ -461,6 +467,18 @@ function siteURL(text) {
   const m = text.match(SITE_RE) || text.match(PICS_ON_RE); if (!m || /@/.test(text.slice(Math.max(0, m.index - 1), m.index + m[0].length))) return '';
   return 'https://' + m[1].replace(/[.]+$/, '');
 }
+// 3.27.0: drop menus (runs of short link-only lines), long tracking links and filler lines before clipping, so the 4,500 characters OMEGA reads are the real stories
+function pageClean(md) {
+  const lines = md.split('\n'), out = [];
+  const linkOnly = l => { const s = l.trim(); if (!s) return false; const rest = s.replace(/!?\[[^\]]*\]\([^)]*\)/g, '').replace(/^[*\-+•]\s*|^#{1,6}\s*|^\d+[.)]\s*/, '').trim(); const anchors = [...s.matchAll(/\[([^\]]*)\]\(/g)].map(m => m[1].replace(/[#*_]/g, '').trim()); return /\]\(/.test(s) && rest.length < 4 && anchors.every(a => a.length < 36 && a.split(/\s+/).length <= 5) || /^[*\-+]\s*$/.test(s) || /^(search|explore|menu|skip to (main )?content|close|open menu|sign in|log ?in|subscribe)$/i.test(s); };
+  for (let i = 0; i < lines.length;) {
+    if (linkOnly(lines[i])) { let j = i; while (j < lines.length && (linkOnly(lines[j]) || !lines[j].trim())) j++; const run = lines.slice(i, j).filter(l => l.trim()).length; if (run >= 3) { i = j; continue; } }
+    out.push(lines[i]); i++;
+  }
+  return out.join('\n')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (x, a, u) => { u = u.replace(/[?#].*$/, ''); return u.length > 90 ? a : `[${a}](${u})`; })
+    .replace(/\[\]\([^)]*\)/g, '').replace(/^\s*(\* \* \*|---+|advertisement|site search|search|back|explore)\s*$/gim, '').replace(/^(#{1,6}) (featured|highlights|suggested searches)\s*$/gim, '').replace(/\n{3,}/g, '\n\n').trim();
+}
 async function toolRead(url) {
   const hit = pageCache.get(url); if (hit && Date.now() - hit.t < PAGE_TTL) return { ...hit.v, cached: true };
   let t; // ask for the picture list too; if that extra ask is ever refused, read the page the plain way
@@ -470,7 +488,7 @@ async function toolRead(url) {
   const k = md.search(/\n\s*Images:\s*\n/); const imgPart = k >= 0 ? md.slice(k) : '';
   if (k >= 0) md = md.slice(0, k);
   const images = pagePictures(imgPart + '\n' + md);
-  const body = md.replace(/!\[([^\]]*)\]\([^)]*\)/g, (x, a) => picAlt(a) ? `[picture: ${clip(picAlt(a), 80)}]` : '').replace(/\n{3,}/g, '\n\n');
+  const body0 = md.replace(/!\[([^\]]*)\]\([^)]*\)/g, (x, a) => picAlt(a) ? `[picture: ${clip(picAlt(a), 80)}]` : ''); const body = pageClean(body0);
   const pics = images.length ? `\n\nPICTURES ON THE PAGE (${images.length}, with the captions the site gave them):\n` + images.map((p, i) => `${i + 1}. ${p.alt || '(no caption)'}`).join('\n') : '';
   const v = { label: 'Page', text: `PAGE CONTENT of ${url} (read just now):\n` + clip(body, 4500) + pics, sources: [{ title: url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40), url }], images, url };
   pageCache.set(url, { t: Date.now(), v }); if (pageCache.size > 20) pageCache.delete(pageCache.keys().next().value);
@@ -813,6 +831,16 @@ function drivePlaces(t) {
 }
 const WOLFRAM_WHEN = /^(?![\s\S]*\b(drive|driving|road ?trip|code|app|game|script|program|function|website|essay|story|poem)\b)[\s\S]*\b(solve|integrate|integral of|derivative of|differentiate|factor(ize)?|simplify|limit of|equation|calculate|compute|wolfram|how far (is|away)|distance (from|between)|calories (in|of)|nutrition (facts|in|of)|how much (protein|sugar|fat|caffeine) (is )?in|protein in|caffeine in|population of|gdp of|square root|cube root|boiling point|melting point|molar mass|atomic (number|mass|weight)|speed of (light|sound)|how many (days|weeks|hours|minutes|seconds) (until|till|since|between|left)|days (until|till|since)|elevation of|how tall is (mount|mt\.?)|how old is the (earth|universe|sun)|chemical formula|half.?life of)\b/i;
 let fnShop = {}; // today's Fortnite shop, kept until it changes (00:00 UTC)
+const OTD_MON = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const OTD_DAY = `(?:today|tomorrow|yesterday|this day|${OTD_MON}\\.? \\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}(?:st|nd|rd|th)? of ${OTD_MON}|\\d{1,2}\\/\\d{1,2})`;
+const ONTHISDAY_WHEN = new RegExp(`^(?![\\s\\S]*\\b(1\\d{3}|20\\d{2})\\b)(?![\\s\\S]*\\b(i|i'm|im|i am|my (son|daughter|kid|mom|dad|wife|girlfriend|boyfriend)) (was |is |were )?born\\b)[\\s\\S]*\\b(on this day|this day in history|today in history|on today'?s date|history (of|for) (today|this day)|(what|anything|something) (big |important |famous )?(happened|happen) (on|in history on) ${OTD_DAY}|(who|anyone|any celebrities|celebrities|famous people|someone famous) (was |were |is )?(born|died|passed away) (on )?${OTD_DAY}|(famous|celebrity|celeb) (birthdays|deaths)( today| on ${OTD_DAY})?|(born|birthdays?) on ${OTD_DAY})\\b`, 'i');
+function otdDate(t) {
+  const low = t.toLowerCase(), now = new Date(), M = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  let m = low.match(new RegExp(`\\b(${OTD_MON})\\.? (\\d{1,2})(?:st|nd|rd|th)?\\b`)) || low.match(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)? of (${OTD_MON})\\b`));
+  if (m) { const [mon, d] = /^\d/.test(m[1]) ? [m[2], m[1]] : [m[1], m[2]]; return new Date(now.getFullYear(), M.indexOf(mon.slice(0, 3)), +d, 12); }
+  if ((m = low.match(/\b(\d{1,2})\/(\d{1,2})\b/))) return new Date(now.getFullYear(), +m[1] - 1, +m[2], 12);
+  return new Date(now.getTime() + (/\btomorrow\b/.test(low) ? 864e5 : /\byesterday\b/.test(low) ? -864e5 : 0));
+}
 const PLUGINS = [
   { id: 'dictionary', icon: '📖', name: 'Dictionary', desc: 'Definitions, how words are said, and examples', when: /\b(define|definition of|meaning of|what does [\w'-]+ mean|what is the meaning|how do you (say|pronounce))\b/i,
     run: async t => { const w = (afterWord(t, /(?:define|definition of|meaning of|pronounce)\s+(?:the word\s+)?["']?([\w'-]+)/i) || afterWord(t, /what does\s+["']?([\w'-]+)["']?\s+mean/i)).toLowerCase(); if (!w) throw new Error('no word'); const d = await fetchT('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w)); const e = d[0]; const lines = [`${e.word}${e.phonetic ? ' ' + e.phonetic : ''}`]; for (const m of e.meanings.slice(0, 3)) for (const x of m.definitions.slice(0, 2)) lines.push(`(${m.partOfSpeech}) ${x.definition}${x.example ? ' Example: "' + x.example + '"' : ''}`); const syn = [...new Set(e.meanings.flatMap(m => m.synonyms || []))].slice(0, 6); if (syn.length) lines.push('Similar words: ' + syn.join(', ')); return { label: 'Dictionary', text: 'DICTIONARY:\n' + lines.join('\n'), sources: [{ title: 'Free Dictionary', url: 'https://dictionaryapi.dev/' }] }; } },
@@ -997,7 +1025,7 @@ const PLUGINS = [
       const card = `🥫 Food labels for "${q}" (Open Food Facts):\n` + rows.join('\n');
       return { label: 'Food labels', text: 'FOOD LABELS (Open Food Facts, a free shared database; values per 100 g or 100 ml unless it says per serving; Nutri-Score A = healthiest, E = least healthy; data is added by volunteers, so mention it can be off):\n' + rows.join('\n'), plain: card, sources: [{ title: 'Open Food Facts', url: 'https://world.openfoodfacts.org/' }] }; } },
   // 3.26.0: Fortnite item shop, news and skins (fortnite-api.com, free, no key). The shop changes once a day (00:00 UTC), so it is kept until then.
-  { id: 'fortnite', icon: '🪂', name: 'Fortnite', desc: 'Today\'s Fortnite item shop (skins, bundles, emotes with V-Bucks prices and how long they stay), "is <skin> in the shop", and the latest Fortnite news', when: /\b(fortnite|item shop|v-?bucks?)\b/i,
+  { id: 'fortnite', icon: '🪂', name: 'Fortnite', desc: 'Today\'s Fortnite item shop (skins, bundles, emotes with V-Bucks prices and how long they stay), "is <skin> in the shop", and the latest Fortnite news', when: /^(?![\s\S]*\b(down|outages?|not working|not loading|servers?|status)\b)[\s\S]*\b(fortnite|item shop|v-?bucks?)\b/i, // "is fortnite down" goes to Is it down?
     run: async t => {
       const src = [{ title: 'Fortnite-API.com', url: 'https://fortnite-api.com/' }], low = t.toLowerCase();
       if (/\b(news|update|event|what'?s new|patch|season|live event|end event)\b/.test(low) && !/\b(shop|skin|outfit|bundle|emote|cost|price|v-?bucks?)\b/.test(low)) {
@@ -1028,6 +1056,21 @@ const PLUGINS = [
       const card = `🪂 Fortnite item shop today (${E.length} items${secs.length ? '; sections: ' + secs.join(', ') : ''}):\n` + top.map(line).join('\n') + '\nThe shop changes every day at 4 PM Pacific.';
       return { label: 'Fortnite', text: 'FORTNITE ITEM SHOP (today, live from fortnite-api.com; newest bundles and outfits first, prices in V-Bucks):\n' + card, plain: card, sources: src };
     } },
+  // 3.27.0: On this day in history (Wikipedia's own "On this day" feed, free, no key): events, famous birthdays, deaths, for today or any date
+  { id: 'onthisday', icon: '📜', name: 'On this day', desc: 'What happened on this day in history, famous birthdays and who died, for today or any date ("who was born on July 4", "what happened on this day")', when: ONTHISDAY_WHEN,
+    run: async t => {
+      const d = otdDate(t), mm = String(d.getMonth() + 1).padStart(2, '0'), dd = String(d.getDate()).padStart(2, '0'), low = t.toLowerCase();
+      const kind = /\b(born|birthdays?|birth)\b/.test(low) ? 'births' : /\b(died|deaths?|passed away)\b/.test(low) ? 'deaths' : 'selected';
+      const o = await fetchT(`https://api.wikimedia.org/feed/v1/wikipedia/en/onthisday/${kind}/${mm}/${dd}`, { ms: 12000 });
+      let L = (o && o[kind]) || []; if (!L.length) throw new Error('no on-this-day items');
+      const day = d.toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+      if (kind !== 'selected') { const pick = L.filter(x => x.year && x.year <= new Date().getFullYear() - 18), us = pick.filter(x => /\bAmerican\b/.test(x.text)); L = [...us.slice(0, 5), ...pick.filter(x => !us.slice(0, 5).includes(x))].slice(0, 8).sort((a, b) => b.year - a.year); }
+      else L = L.slice().sort((a, b) => b.year - a.year).slice(0, 7);
+      const link = x => { const p = (x.pages || [])[0]; return p && p.content_urls && p.content_urls.mobile ? p.content_urls.mobile.page : ''; };
+      const title = kind === 'births' ? `🎂 Born on ${day}` : kind === 'deaths' ? `🕯️ Died on ${day}` : `📜 On this day, ${day}`;
+      const card = title + ':\n' + L.map(x => `- ${x.year}: ${clip(x.text, 170)}`).join('\n');
+      return { label: 'On this day', text: `ON THIS DAY (${kind === 'selected' ? 'notable events' : kind}, ${day}, from Wikipedia's "On this day" feed; newest first):\n` + card, plain: card, sources: L.slice(0, 3).map(x => ({ title: clip((x.pages || [])[0] ? x.pages[0].normalizedtitle || x.pages[0].title || 'Wikipedia' : 'Wikipedia', 40), url: link(x) || 'https://en.wikipedia.org/wiki/' + d.toLocaleDateString('en-US', { month: 'long' }) + '_' + d.getDate() })) };
+    } },
 ];
 // connectors: free ones connect with one tap; some need your own key (it stays on this phone)
 // sports questions the scoreboard can't answer: injuries, odds, matchups, league news
@@ -1037,6 +1080,15 @@ const SPORTS_EXTRA = /^(?=[\s\S]*\b(injur(y|ies|ed)|hurt|out (tonight|for)|quest
 // 3.25.0: GTA 6 Guide (Tipline, unofficial, sourced) and OutfitMaker (what to wear for the weather). Both free, no key.
 const GTA6_WHEN = /\b(gta ?(6|vi|six)|grand theft auto (6|vi|six)|gta ?vi?\b.*\b(cheat|safe|mission|car|map|lucia|jason)|vice city\b.*\b(cheat|safe code|mission|map|2026)|leonida|lucia caminos|jason duval)\b/i;
 const WEAR_WHEN = /\b(what (should|do|can|could|shall) i wear|what to wear|wear (today|tomorrow|tonight|to (school|work|a party|the party|a date|my date|prom|church|a wedding|the club))|(an |a |my )?outfit (for|idea|ideas|today|tomorrow|tonight)|outfit ideas?|how should i dress|dress for (today|tomorrow|the weather|school|work|a date))\b/i;
+// 3.27.0: Is it down? (WhatsDownNow: live status of 280 apps, games and sites from their official status pages + a live check + user reports; free, no key)
+const DOWN_NOT = /^(the )?(market|stock|stocks|stock market|bitcoin|btc|eth|crypto|dow|nasdaq|s&p|price|prices|rates?|temperature|temp|weather|you|u|he|she|it|they|we|this|that|my (mood|grade|score|weight)|it all|everything|everyone|anyone|traffic|the traffic|wifi|my wifi|internet|my internet|my phone|my car)$/i;
+const DOWN_WHEN = /^(?![\s\S]*\bdown (to|for|bad|with|there|here|the street|the road|stairs)\b)[\s\S]*\b((is|are|was|r) (the )?[a-z0-9][\w.&'+ -]{1,28}? (servers? |app |site |website )?(down|offline|not working|not loading|having (issues|problems|an outage|trouble)|broken|out)( right now| rn| today| for anyone| for everyone| again)?[?!. ]*$|[a-z0-9][\w.&'+-]{1,20}( servers?)? (outage|outages|status page|server status)\b|is it (just me|only me) or (is )?[a-z0-9][\w.&'+ -]{1,28}? (down|not working|broken)|why is [a-z0-9][\w.&'+ -]{1,28}? (down|not working|not loading))/i;
+function downName(t) {
+  const low = t.toLowerCase().replace(/[?!.]+$/, '').trim();
+  const m = low.match(/\b(?:is|are|was|r) (?:it (?:just|only) me or (?:is )?)?(?:the )?([a-z0-9][\w.&'+ -]{1,28}?) (?:servers? |app |site |website )?(?:down|offline|not working|not loading|having|broken|out)\b/) || low.match(/\bwhy is (?:the )?([a-z0-9][\w.&'+ -]{1,28}?) (?:down|not working|not loading)\b/) || low.match(/\b([a-z0-9][\w.&'+-]{1,20})(?: servers?)? (?:outage|outages|status page|server status)\b/);
+  const n = m && m[1].replace(/\b(servers?|app|website|site)\b/g, '').trim();
+  return n && !DOWN_NOT.test(n) ? n : '';
+}
 const CONNECTOR_CATALOG = [
   { name: 'Exa', icon: '🔎', url: 'https://mcp.exa.ai/mcp', desc: 'Smart web search: OMEGA uses it with its own search for better, fresher results', web: true },
   { name: 'Hugging Face', icon: '🤗', url: 'https://huggingface.co/mcp', desc: 'Find AI models, datasets and apps on Hugging Face (add your hf_ token for your account)' },
@@ -1055,6 +1107,7 @@ const CONNECTOR_CATALOG = [
   { name: 'CoinGecko', icon: '🪙', url: 'https://mcp.coingecko.com/mcp', desc: 'Crypto extras: trending coins, biggest gainers and losers, crypto news, overall market and side-by-side coin comparisons', when: CRYPTO_EXTRA, hide: /search-coins|send_feedback|get-categories/, drop: ['image', 'sparkline7d', 'icons'], max: 5000 },
   { name: 'GTA 6 Guide', icon: '🎮', url: 'https://tipline.brainy.ae/mcp', desc: 'GTA 6 help: cheat codes, safe codes, missions, fastest cars, characters and places (unofficial guide, every fact has its source)', when: GTA6_WHEN, direct: true, max: 7000 },
   { name: 'OutfitMaker', icon: '👕', url: 'https://outfitmaker.ai/mcp', desc: 'What to wear: outfit ideas for today or tomorrow that fit the weather and where you\'re going (school, work, a date, a party…)', when: WEAR_WHEN, direct: true, hide: /about_outfitmaker|suggest_outfit/ },
+  { name: 'Is it down?', icon: '🚦', url: 'https://whatsdownnow.com/mcp', desc: 'Is it down? Live status of 280 apps, games and sites (Instagram, TikTok, Discord, PlayStation, Xbox, Fortnite, ChatGPT, banks…) from their official status pages, a live check and user reports', when: { test: t => DOWN_WHEN.test(t) && !!downName(t) }, direct: true, hide: /alert|report_issue|request_service|check_stack/, max: 4000 },
   { name: 'My PC', icon: '💻', url: '', bridge: true, needsKey: 'Start OMEGA Bridge on your Windows PC (free helper, see the guide in OMEGA\'s GitHub, folder bridge). Then scan the QR code it shows with your iPhone camera, or paste its pairing link here.', desc: 'OMEGA Bridge: look at files and the screen on your PC, save files, run commands and use a real browser there (open, click, type), only when you tap Allow (changes also ask "Are you sure?")' },
   { name: 'Zapier', icon: '⚡', url: '', needsKey: 'Go to mcp.zapier.com, make your MCP server, copy its address and paste it in the address box', desc: 'Connect 8,000+ apps (Gmail, Sheets, Calendar…) through your Zapier account', manual: true },
 ];
@@ -1115,6 +1168,18 @@ CONNECTOR_CATALOG.find(c => c.name === 'GTA 6 Guide').format = t => {
   if (Array.isArray(o.regions)) { const r = o.regions.filter(x => /^(US|CA|GB|MX)$/.test(x.iso)); return `🎮 GTA 6 came out ${o.date ? shortDate(o.date + 'T12:00') + ', ' + o.date.slice(0, 4) : ''}. Unlock times:\n` + (r.length ? r : o.regions).slice(0, 8).map(x => `• ${x.flag || ''} ${x.country}: ${x.unlock_local}`).join('\n'); }
   if (Array.isArray(o.results)) return o.results.length ? `🎮 GTA 6 guide (${o.query || ''}):\n` + o.results.slice(0, 5).map(x => `• ${x.title}${x.spoiler ? ' (spoiler)' : ''}: ${clip(x.summary, 200)}${x.url ? ' · ' + x.url : ''}`).join('\n') : '';
   if (o.title && o.body_markdown) return `🎮 ${o.title}${o.spoiler ? ' (spoiler)' : ''}:\n${clip(o.body_markdown, 900)}`;
+  return '';
+};
+CONNECTOR_CATALOG.find(c => c.name === 'Is it down?').guess = t => ({ tool: 'get_status', args: { slug: downName(t) } });
+CONNECTOR_CATALOG.find(c => c.name === 'Is it down?').format = t => {
+  const o = jsonIn(t); if (!o) return '';
+  if (o.verdict && o.name) {
+    const V = { up: ['🟢', 'is up and working'], degraded: ['🟠', 'is having some problems'], down: ['🔴', 'is down'], unknown: ['⚪', 'status is unknown right now'] }[o.verdict] || ['⚪', 'status: ' + o.verdict];
+    const off = o.official && o.official.text && o.official.level !== 'unknown' ? `Official status page: ${o.official.text}${(o.official.affected || []).length ? ' (affected: ' + o.official.affected.slice(0, 4).map(a => a.name || a).join(', ') + ')' : ''}.` : 'No official status page, so this is from a live check.';
+    const rep = o.user_reports_last_hour ? ` ${o.user_reports_last_hour} user report${o.user_reports_last_hour > 1 ? 's' : ''} in the last hour.` : ' No user reports in the last hour.';
+    return `${V[0]} ${o.name} ${V[1]}${o.checked_at ? ' (checked ' + new Date(o.checked_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + ')' : ''}.\n${off}${rep}${o.verdict === 'up' ? '\nIf it still won\'t load for you, it\'s probably your app, Wi-Fi or account: try closing the app or switching to cell data.' : ''}${o.status_url ? '\nMore: ' + o.status_url : ''}`;
+  }
+  if (Array.isArray(o.incidents)) return o.incidents.length ? '🚦 Recent problems:\n' + o.incidents.slice(0, 5).map(i => `• ${i.title || i.name || i.verdict || 'incident'}${i.started_at || i.at ? ' (' + niceTime(i.started_at || i.at) + ')' : ''}`).join('\n') : '';
   return '';
 };
 const fOfC = s => String(s).replace(/(-?\d+(?:\.\d+)?)\s?°C/g, (_, c) => `${Math.round(c * 9 / 5 + 32)}°F (${Math.round(c)}°C)`);
@@ -1575,8 +1640,9 @@ function systemPrompt(codeMode, hasLive) {
 - Match the length to the question: a quick question gets 1 to 3 sentences, "explain" or "how do I" gets a short clear explanation. Short paragraphs (1 to 3 sentences).
 - Bullets or numbered steps only for several separate items or steps, a small table only to compare things side by side, no headings unless the answer is long. **Bold** only the one or two key things in a longer answer.
 - Small talk ("hey", "what's up bro", "thanks") gets one or two casual lines back: no bold, no lists, no "how can I assist you".
+- "Explain" / "how does X work" questions: one plain sentence that answers it first, then a few short paragraphs or numbered steps. **Bold** the one key idea, and use an everyday comparison when it makes it click.
 - "Should I / is it worth it / which one" questions: give a clear pick first, then the one or two reasons that decide it.
-- Creative asks (captions, names, ideas): 3 short options as a list.
+- Creative asks (captions, names, ideas): give 3 short options as a list (even for "a caption"), so there is a choice.
 - When you're not sure, say so plainly but still give your best guess with a one-line reason (for predictions like "who will win", name your pick, give the reason, and say it's a guess).
 - Plain punctuation: use commas, periods and parentheses, not em dashes (—). Write math in plain text (x^2, √, ×, 3/4), never LaTeX.
 - Ask at most one short question, only when it really helps, at the end. Keep a little personality: friendly, upbeat, a touch of humor when it fits.`,
@@ -2914,7 +2980,7 @@ async function send(opts = {}) {
     if (/^(what'?s|whats|what is|what was|what'?s|do you know|do you remember|remember|you remember|tell me)\s+my name\b|^who am i\b|\bwhat(?:'?s| is| was) my name\b/i.test(text) && profile.name) { turn.text = `Your name is ${profile.name}.`; render(ui.ans, turn.text); return; }
     // "what can you do?": a real list of OMEGA's abilities (the brain itself doesn't know them)
     if (!att && /^(?:yo |hey |so |ok |omega,? )*(?:what can (?:you|omega) do|what (?:are|r) (?:your|omega'?s) (?:features|abilities|skills)|what do you do|how do i use (?:you|omega|this)|help|what can i (?:ask|do with) (?:you|omega|this))\??$/i.test(text.trim())) {
-      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, 🪂 Fortnite item shop and news, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\", \"run node app.js on my PC\" or \"open youtube.com in my browser on my PC and search lofi\" (a real browser window: I open pages, click and type for you). I ask before every step, and saving, running, clicking or typing also asks \"Are you sure?\". OMEGA asks before every action.
+      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, 🪂 Fortnite item shop and news, 📜 on this day in history and famous birthdays, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, 🚦 Is it down? (is Instagram, PSN or Discord down right now), and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\", \"run node app.js on my PC\" or \"open youtube.com in my browser on my PC and search lofi\" (a real browser window: I open pages, click and type for you). I ask before every step, and saving, running, clicking or typing also asks \"Are you sure?\". OMEGA asks before every action.
 - **Browse**: say \"go to espn.com\" or paste a link and I read the page for you and show its pictures. Ask \"what's in the pictures on it?\" and I describe them.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Then just say what to change (\"make the button blue\"): I change only those lines and show you what changed, with Undo. Tap Download to save it. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
       render(ui.ans, turn.text); return;
     }

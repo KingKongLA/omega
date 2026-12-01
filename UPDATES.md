@@ -5,6 +5,14 @@
 - Everything stays free ($0), works on his iPhone (Safari), and no keys ever go in this repo.
 - **Look and feel like ChatGPT / Apple, not "AI-made".** Apple system font, neutral greys, iOS blue, iOS bottom sheets, no emoji in status lines. Clean and plain: no emoji on buttons (simple line icons), no big logo tiles or heavy cards, quiet colors, one accent used sparingly. Every new screen must match this.
 
+## Dec 1, 2026, 12:30 PM (LA) – 3.27.0
+- New free connector: 🚦 **Is it down?** (WhatsDownNow, no key). Ask "is psn down", "is instagram down", "is it just me or is discord down". It checks the official status page, a live test and user reports for 280 apps, games and sites, and shows a clean card (🟢 up / 🟠 problems / 🔴 down). If it's up, it tells you it's probably your app or Wi-Fi. It goes straight to the right tool (no extra "which tool?" brain call): about 0.3 s in the test. "Calm down bro", "is the market down" or "are you down to play" don't trigger it. ☰ → Plug-ins → Add more → Add on Is it down?.
+- New free plug-in, already on: 📜 **On this day** ("what happened on this day in history", "who was born on July 4", "famous birthdays today", "who died on this day"), from Wikipedia's own On this day list. Grown-ups first, newest first.
+- Fix: "is fortnite down" used to show the Fortnite item shop. Now it goes to Is it down?.
+- Smarter page reading: when OMEGA reads a website ("go to nasa.gov", the agent), it now skips the menus and long tracking links first, so the part it reads is the real stories. Real pages, sentences of real text OMEGA gets to read: NASA 3 → 17, The Verge 2 → 23, BBC News 13 → 18. (This fixes "top story on nasa.gov" answering that it couldn't find one.)
+- More like Claude: lists inside lists now show properly (a numbered step with little bullets under it, like Claude's how-to answers; before, they broke into separate pieces). "Explain / how does it work" answers now start with one plain sentence, bold the key idea and use an everyday comparison. Caption asks always get 3 options. Same 8 test questions: 585 → 521 words, no filler, captions 3 options.
+- Tests: new downday.js (24 checks). All 35 tests pass, 0 failures.
+
 ## Dec 1, 2026, 10:45 AM (LA) – 3.26.2 (Kevin's 3 videos: "make sure none of that happens")
 - Every app or website Code mode makes now gets a **safety + legal check**, then OMEGA fixes what it finds by itself (same loop as bugs):
   - A secret key written in the code (OpenAI, Groq, Gemini, GitHub, Stripe...) is taken out right away, never shown, never sent anywhere. The app gets a "paste your key" box instead.
@@ -156,6 +164,7 @@ Goal: OMEGA can use Kevin's PC, run code, browse and look at pages, always askin
 - Code mode track 3.26.2: safety + legal check (safetyFixEasy / safetyIssues before testAndFix's fix loop). Next: a Supabase/Firebase-style app would need RLS + server-side keys; OMEGA apps are single files, so the check stays client-side.
 - Quality note (3.26.1 live): "agent: top story on nasa.gov" read the page but the answer said it couldn't find it: Jina's text for nasa.gov is mostly menu links in the first 4.5 KB. Next: skip link-list menus in toolRead before clipping.
 - 3.26.0 note: this run did E step 5 (browser control) + Fortnite plug-in + agent first step without a planner call. Next run: C (writing like Claude) or D (Code mode: short plan before big apps, multi-file projects) are due.
+- 3.27.0 note: this run did C (nested lists, explain answers) + B (pageClean in toolRead: menus/link runs dropped before the 4,500-char clip, fixes the nasa.gov quality note) + Is it down? connector + On this day plug-in. Next run: E step 6 (watch a page / browser_scroll / browser_select) or D (short plan before big apps).
 Every step gets mocked tests (fake bridge server) before it ships. Never auto-approve anything.
 
 ## Nov 30, 2026, 5:45 AM (LA) – 3.14.0

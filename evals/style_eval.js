@@ -12,6 +12,8 @@ const QS = [
   'should i learn python or javascript first',
   'write me a caption for a beach pic',
   'who will win the super bowl this year',
+  'how does a credit score work',
+  'how do noise cancelling headphones work',
 ];
 const FILLER = /great question|certainly!|absolutely!|i hope this helps|let me know if you (have|need)|feel free to|as an ai|in conclusion|in summary|happy to help/i;
 function score(t) {
