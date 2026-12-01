@@ -10,7 +10,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto'), { spawn, execFile } = require('child_process'), readline = require('readline');
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const PORT = +process.env.OMEGA_BRIDGE_PORT || 8765;
 const HOME = process.env.OMEGA_BRIDGE_HOME || path.join(os.homedir(), '.omega-bridge');
 const ORIGINS = ['https://kingkongla.github.io', ...(process.env.OMEGA_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)];
@@ -133,6 +133,114 @@ const TOOLS = {
       });
     } },
 };
+// ---------- browser control (0.3, optional): a real browser window on the PC that OMEGA can open, look at, click and type in ----------
+// Needs the small free "playwright-core" add-on (start-omega-bridge.bat offers to install it). It uses Microsoft Edge, which every Windows PC
+// already has, in its OWN separate profile (your normal Edge/Chrome logins and passwords are never touched). You watch it work in its window.
+// Opening a page and taking a picture of it need one Allow. Clicking and typing need Allow AND "Are you sure?" (they can send or buy things).
+// It never opens your own PC's or home network's addresses (so pages can't reach the bridge or your router), and never types passwords or card numbers.
+let PW = null; // only checks that the add-on is there; it is loaded the first time OMEGA opens a page (keeps the bridge quick to start)
+if (!process.env.OMEGA_NO_BROWSER) { for (const m of ['playwright-core', 'playwright']) { try { PW = require.resolve(m); break; } catch (_) { } } }
+const LOCAL_OK = (process.env.OMEGA_BROWSER_ALLOW_LOCAL || '').split(',').map(s => s.trim()).filter(Boolean); // tests only: exact host:port
+function blockedUrl(u) {
+  let x; try { x = new URL(u); } catch (_) { return 'that is not a web address'; }
+  if (x.protocol === 'about:' || x.protocol === 'data:' || x.protocol === 'blob:') return '';
+  if (!/^https?:$/.test(x.protocol)) return 'only http and https pages can be opened';
+  const h = x.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (LOCAL_OK.includes(`${h}:${x.port || (x.protocol === 'https:' ? 443 : 80)}`)) return '';
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h === '0.0.0.0' || h === '::' || h === '::1' || /^(127|10)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\.|^(fc|fd|fe80)[0-9a-f]*:|^::ffff:/.test(h) || /^\d+$/.test(h)) return 'OMEGA never opens addresses inside your PC or home network';
+  return '';
+}
+let browserCtx = null, browserPage = null, browserQ = Promise.resolve();
+const inBrowser = fn => { const p = browserQ.then(fn, fn); browserQ = p.catch(() => { }); return p; }; // one browser step at a time
+async function thePage() {
+  if (!PW) throw new Error('Browser control is not installed on the PC yet. Close the bridge window, double-click start-omega-bridge.bat and type Y when it asks about the browser add-on.');
+  if (!browserCtx) {
+    const dir = path.join(HOME, 'browser-profile'), headless = !!process.env.OMEGA_HEADLESS, want = process.env.OMEGA_BROWSER_CHANNEL;
+    const tries = want === 'bundled' ? [{}] : want ? [{ channel: want }] : [{ channel: 'msedge' }, { channel: 'chrome' }, {}];
+    let last = null; const chromium = require(PW).chromium;
+    for (const t of tries) { try { browserCtx = await chromium.launchPersistentContext(dir, { headless, viewport: { width: 1280, height: 800 }, acceptDownloads: false, ...t }); break; } catch (e) { last = e; } }
+    if (!browserCtx) throw new Error('Could not open a browser on this PC (' + String(last && last.message || last).split('\n')[0].slice(0, 160) + ').');
+    await browserCtx.route('**/*', r => blockedUrl(r.request().url()) ? r.abort('blockedbyclient') : r.continue());
+    browserCtx.on('close', () => { browserCtx = null; browserPage = null; });
+    browserCtx.on('page', p => { browserPage = p; }); // a link that opens a new tab: follow it
+  }
+  if (!browserPage || browserPage.isClosed()) browserPage = browserCtx.pages().find(p => !p.isClosed()) || await browserCtx.newPage();
+  return browserPage;
+}
+// what OMEGA "sees": title, address, numbered things to click or type in, the page text, and a picture of the window
+async function pageSnapshot(p, note) {
+  try { await p.waitForLoadState('networkidle', { timeout: 3000 }); } catch (_) { }
+  const bad = blockedUrl(p.url()); // a page that REDIRECTED to your PC or home network (redirects slip past the request filter): never read it
+  if (bad) { log(`BLOCKED a redirect to ${p.url().slice(0, 100)}`); try { await p.goto('about:blank'); } catch (_) { } return { content: [{ type: 'text', text: `That page tried to send the browser to an address inside your PC or home network, so OMEGA stopped and closed it (${bad}).` }], isError: true }; }
+  let s = { title: '', items: [], text: '' };
+  try {
+    s = await p.evaluate(() => {
+      document.querySelectorAll('[data-omega-n]').forEach(e => e.removeAttribute('data-omega-n'));
+      const vis = e => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return r.width > 2 && r.height > 2 && cs.visibility !== 'hidden' && cs.display !== 'none'; };
+      const label = e => (e.getAttribute('aria-label') || e.innerText || e.value || e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('name') || e.getAttribute('alt') || '').replace(/\s+/g, ' ').trim().slice(0, 70);
+      const items = []; let n = 0;
+      for (const e of document.querySelectorAll('a[href],button,input:not([type=hidden]),textarea,select,[role=button],[role=link],[role=tab],[role=checkbox],[contenteditable=true]')) {
+        if (n >= 40) break; if (!vis(e) || e.disabled) continue;
+        const tag = e.tagName.toLowerCase(), type = (e.getAttribute('type') || '').toLowerCase();
+        const kind = tag === 'a' || e.getAttribute('role') === 'link' ? 'link' : tag === 'select' ? 'dropdown' : tag === 'textarea' || e.isContentEditable || (tag === 'input' && !/^(submit|button|checkbox|radio|reset|image|file)$/.test(type)) ? (type === 'password' ? 'password box' : 'text box') : type === 'checkbox' || e.getAttribute('role') === 'checkbox' ? 'checkbox' : 'button';
+        const l = label(e); if (!l && kind === 'link') continue;
+        e.setAttribute('data-omega-n', String(++n)); items.push(`[${n}] ${kind}: ${l || '(no name)'}`);
+      }
+      return { title: document.title || '', items, text: (document.body ? document.body.innerText : '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 4000) };
+    });
+  } catch (_) { }
+  let shot = null; try { shot = await p.screenshot({ type: 'jpeg', quality: 55 }); } catch (_) { }
+  const t = `${note ? note + '\n' : ''}Page: ${s.title || '(no title)'}\nAddress: ${p.url()}\n\nThings OMEGA can click or type in (use the number):\n${s.items.join('\n') || '(none found)'}\n\nWhat the page says:\n${s.text || '(no text)'}`;
+  return { content: [{ type: 'text', text: t }, ...(shot ? [{ type: 'image', data: shot.toString('base64'), mimeType: 'image/jpeg' }] : [])] };
+}
+// find a numbered item ("3") or something by its words ("Sign in")
+async function findTarget(p, target) {
+  const t = String(target == null ? '' : target).trim().replace(/^\[|\]$/g, ''); if (!t) throw new Error('Say what to click or type in (its number or its words).');
+  if (/^\d{1,3}$/.test(t)) { const l = p.locator(`[data-omega-n="${t}"]`); if (await l.count()) return l.first(); throw new Error(`There is no number ${t} on the page now. Look at the page again first.`); }
+  const n = await p.evaluate(want => {
+    want = want.toLowerCase(); let best = null, bs = 0;
+    for (const e of document.querySelectorAll('[data-omega-n]')) { const l = (e.getAttribute('aria-label') || e.innerText || e.value || e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('name') || '').replace(/\s+/g, ' ').trim().toLowerCase(); if (!l) continue; const sc = l === want ? 3 : l.startsWith(want) ? 2 : l.includes(want) ? 1 : 0; if (sc > bs) { bs = sc; best = e.getAttribute('data-omega-n'); } }
+    return best;
+  }, t);
+  if (n) return p.locator(`[data-omega-n="${n}"]`).first();
+  const l = p.getByText(t, { exact: false }); if (await l.count()) return l.first();
+  throw new Error(`Could not find "${t.slice(0, 60)}" on the page.`);
+}
+const SECRET_FIELD = /^password\b|\bpass(word|wd|code|phrase)\b|\bpwd\b|\bcc-(number|csc|exp)|current-password|new-password|one-time-code|\bcvv\b|\bcvc\b|card.?(number|num|no)\b|security.?code|\bssn\b|social.?security|routing.?number|account.?number|\biban\b|\bpin\b/i;
+const BROWSER_TOOLS = {
+  browser_open: { description: 'Open a web page in a real browser window on the PC, then show its text, the numbered things you can click or type in, and a picture of it.', schema: { type: 'object', properties: { url: { type: 'string', description: 'https:// address' } }, required: ['url'] },
+    run: a => inBrowser(async () => {
+      let u = String(a.url || '').trim(); if (u && !/^[a-z]+:/i.test(u)) u = 'https://' + u;
+      const why = blockedUrl(u); if (!u || why) throw new Error(`Can't open that: ${why || 'no address'}.`);
+      const p = await thePage(); try { await p.goto(u, { waitUntil: 'domcontentloaded', timeout: 20000 }); } catch (e) { throw new Error('The page did not open: ' + String(e.message).split('\n')[0].slice(0, 120)); }
+      return pageSnapshot(p, 'Opened it in the browser on the PC.');
+    }) },
+  browser_look: { description: 'Look at the page that is open in the PC browser right now (text, numbered things to click, and a picture).', schema: { type: 'object', properties: {} },
+    run: () => inBrowser(async () => { if (!browserPage || browserPage.isClosed()) throw new Error('No page is open in the PC browser. Open one first.'); return pageSnapshot(browserPage); }) },
+  browser_click: { risky: true, description: 'Click a link, button or checkbox on the page open in the PC browser (use its number from the last look, or its words).', schema: { type: 'object', properties: { target: { type: 'string', description: 'number like "3" or the words on it' } }, required: ['target'] },
+    run: a => inBrowser(async () => {
+      if (!browserPage || browserPage.isClosed()) throw new Error('No page is open in the PC browser. Open one first.');
+      const p = browserPage, el = await findTarget(p, a.target), what = (await el.evaluate(e => (e.getAttribute('aria-label') || e.innerText || e.value || '').replace(/\s+/g, ' ').trim().slice(0, 60)).catch(() => '')) || String(a.target);
+      try { await el.click({ timeout: 8000 }); } catch (e) { throw new Error(`Could not click "${what}": ` + String(e.message).split('\n')[0].slice(0, 100)); }
+      try { await p.waitForLoadState('domcontentloaded', { timeout: 8000 }); } catch (_) { }
+      return pageSnapshot(browserPage && !browserPage.isClosed() ? browserPage : p, `Clicked "${what}".`);
+    }) },
+  browser_type: { risky: true, description: 'Type text into a box on the page open in the PC browser (use its number or its label), and press Enter if asked. Never types passwords or card numbers.', schema: { type: 'object', properties: { target: { type: 'string', description: 'number like "2" or the box label' }, text: { type: 'string' }, enter: { type: 'boolean', description: 'press Enter after typing' } }, required: ['target', 'text'] },
+    run: a => inBrowser(async () => {
+      if (!browserPage || browserPage.isClosed()) throw new Error('No page is open in the PC browser. Open one first.');
+      const p = browserPage, el = await findTarget(p, a.target), txt = String(a.text == null ? '' : a.text);
+      if (txt.length > 2000) throw new Error('That is too much text to type.');
+      const info = await el.evaluate(e => [e.getAttribute('type'), e.getAttribute('name'), e.id, e.getAttribute('autocomplete'), e.getAttribute('aria-label'), e.getAttribute('placeholder')].join(' ')).catch(() => '');
+      if (SECRET_FIELD.test(info)) throw new Error('OMEGA never types passwords, codes or card numbers. Type that one yourself in the browser window on the PC.');
+      try { await el.fill(txt, { timeout: 8000 }); } catch (e) { try { await el.click({ timeout: 4000 }); await p.keyboard.type(txt); } catch (e2) { throw new Error('Could not type there: ' + String(e.message).split('\n')[0].slice(0, 100)); } }
+      if (a.enter === true) { await el.press('Enter').catch(() => { }); try { await p.waitForLoadState('domcontentloaded', { timeout: 8000 }); } catch (_) { } }
+      return pageSnapshot(browserPage && !browserPage.isClosed() ? browserPage : p, `Typed "${txt.slice(0, 60)}"${a.enter === true ? ' and pressed Enter' : ''}.`);
+    }) },
+  browser_close: { description: 'Close the browser window on the PC.', schema: { type: 'object', properties: {} },
+    run: () => inBrowser(async () => { if (browserCtx) { await browserCtx.close().catch(() => { }); browserCtx = null; browserPage = null; return text('Closed the browser on the PC.'); } return text('The browser on the PC was already closed.'); }) },
+};
+if (PW) Object.assign(TOOLS, BROWSER_TOOLS);
+const closeBrowser = () => { if (browserCtx) { const c = browserCtx; browserCtx = null; browserPage = null; c.close().catch(() => { }); } };
 function screenshot() {
   if (process.env.OMEGA_FAKE_SCREENSHOT) return Promise.resolve(fs.readFileSync(process.env.OMEGA_FAKE_SCREENSHOT));
   const out = path.join(os.tmpdir(), `omega-shot-${process.pid}.png`);
@@ -149,7 +257,7 @@ function screenshot() {
 // ---------- the MCP server (same protocol OMEGA's connectors use) ----------
 async function handle(msg) {
   const { method, params = {} } = msg;
-  if (method === 'initialize') return { protocolVersion: params.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'omega-bridge', version: VERSION }, instructions: 'OMEGA Bridge on Kevin\'s PC. Every tool call needs a one-time approval from omega/approve; write_file and run_command also need confirmed:true (Kevin tapped "Are you sure?").' };
+  if (method === 'initialize') return { protocolVersion: params.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'omega-bridge', version: VERSION }, instructions: 'OMEGA Bridge on Kevin\'s PC. Every tool call needs a one-time approval from omega/approve; write_file, run_command, browser_click and browser_type also need confirmed:true (Kevin tapped "Are you sure?").' };
   if (method === 'ping') return {};
   if (method === 'tools/list') return { tools: Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.description, inputSchema: t.schema, annotations: t.risky ? { readOnlyHint: false, destructiveHint: true } : { readOnlyHint: true } })) };
   if (method === 'omega/approve') { // OMEGA calls this only after you tap Allow. The approval works once, for this exact tool + details, for 60 seconds.
@@ -158,8 +266,8 @@ async function handle(msg) {
     const nonce = crypto.randomBytes(18).toString('base64url'); approvals.set(nonce, { name: params.name, hash: hashArgs(params.name, params.arguments), exp: Date.now() + 60000 });
     log(`APPROVED by you on the phone: ${params.name} ${stable(params.arguments || {}).slice(0, 200)}`); return { approval: nonce, expiresIn: 60 };
   }
-  if (method === 'omega/stop') { paused = true; approvals.clear(); log('STOP EVERYTHING pressed in OMEGA. The bridge refuses everything until you restart it.'); return { stopped: true }; }
-  if (method === 'omega/status') return { paused, version: VERSION, folders: FOLDERS, tools: Object.keys(TOOLS) };
+  if (method === 'omega/stop') { paused = true; approvals.clear(); closeBrowser(); log('STOP EVERYTHING pressed in OMEGA. The bridge refuses everything until you restart it.'); return { stopped: true }; }
+  if (method === 'omega/status') return { paused, version: VERSION, folders: FOLDERS, tools: Object.keys(TOOLS), browser: !!PW };
   if (method === 'omega/log') { let L = []; try { L = fs.readFileSync(LOG_FILE, 'utf8').trim().split(/\r?\n/).slice(-60); } catch (_) { } return { lines: L }; }
   if (method === 'tools/call') {
     const t = TOOLS[params.name]; if (!t) throw rpcErr(-32602, 'No such tool: ' + params.name);
@@ -188,7 +296,7 @@ const server = http.createServer((req, res) => {
   const ok = cors(req, res);
   const url = (req.url || '/').split('?')[0];
   if (req.method === 'GET' && (url === '/' || url === '/pair')) {
-    if (!fromThisPC(req)) { res.writeHead(404); return res.end(); }
+    if (!fromThisPC(req) || (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'none')) { res.writeHead(404); return res.end(); } // only opened by you (typed or from the bridge window), never by another web page
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(pairPage());
   }
@@ -249,9 +357,9 @@ function announce() {
 function openPairPage() { if (process.platform === 'win32' && !process.env.OMEGA_NO_OPEN) try { spawn('cmd', ['/c', 'start', '', `http://localhost:${PORT}/pair`], { windowsHide: true, detached: true }); } catch (_) { } }
 
 server.listen(PORT, '127.0.0.1', () => {
-  log(`OMEGA Bridge ${VERSION} started on this PC. Allowed folders: ${FOLDERS.join(' | ') || 'none'}`);
+  log(`OMEGA Bridge ${VERSION} started on this PC. Allowed folders: ${FOLDERS.join(' | ') || 'none'}. Browser control: ${PW ? 'on' : 'not installed'}`);
   console.log(`Pairing page (this PC only): http://localhost:${PORT}/pair`);
   startTunnel();
-  if (process.stdin.isTTY) readline.createInterface({ input: process.stdin }).on('line', l => { const c = l.trim().toLowerCase(); if (c === 'stop') { paused = true; approvals.clear(); log('Paused from the PC window.'); } else if (c === 'go') { paused = false; log('Allowed again from the PC window.'); } else if (c === 'log') { try { console.log(fs.readFileSync(LOG_FILE, 'utf8').split(/\r?\n/).slice(-30).join('\n')); } catch (_) { } } });
+  if (process.stdin.isTTY) readline.createInterface({ input: process.stdin }).on('line', l => { const c = l.trim().toLowerCase(); if (c === 'stop') { paused = true; approvals.clear(); closeBrowser(); log('Paused from the PC window.'); } else if (c === 'go') { paused = false; log('Allowed again from the PC window.'); } else if (c === 'log') { try { console.log(fs.readFileSync(LOG_FILE, 'utf8').split(/\r?\n/).slice(-30).join('\n')); } catch (_) { } } });
 });
 module.exports = { server };

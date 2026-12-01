@@ -51,7 +51,7 @@ await pg.evaluate(()=>document.querySelector('#plugSheet [data-close]').click())
 await type('hey whats up');await waitIdle();check('small talk does not start the agent',planCalls.length===0,planCalls.length);
 // 3. agent: search, then ask before reading a site -> Allow once
 plan=['{"plan":"search, then read the page","say":"searching","tool":"web_search","args":{"query":"example top story"}}','{"say":"reading it","tool":"read_page","args":{"url":"https://example.com/news"}}','{"done":true}'];
-let a0=answers.length;await type('agent: find the top story on example.com');
+let a0=answers.length;await type('agent: find the top story on the example news site');
 let card=await waitCard();
 check('a permission card asks before reading the site',card&&/read pages on example\.com/.test(card.text),card&&card.text);
 check('card has Allow once / Always allow / Deny',card&&card.btns.join()==='once,always,deny',card&&card.btns);
@@ -97,6 +97,13 @@ check('two JSON steps in one reply: the first one runs (agent keeps going)',plan
 // 7c. the free cloud is busy (429) for the final answer: OMEGA keeps trying by itself
 plan=['{"tool":"web_search","args":{"query":"y"}}','{"done":true}'];busyFinal=2;a0=answers.length;await type('agent: find y for me');await waitIdle();
 check('busy cloud at the end: OMEGA retries and still answers (no "try again")',(await ans())==='final answer'&&busyFinal===0,await ans());
+// 3b. (3.26.0) the task names a site: OMEGA reads it first by itself, no planner call before the card (one brain call less)
+plan=['{"done":true}'];const pc0=planCalls.length,pg0=pages.length,T3=Date.now();await type('agent: what is the top story on example.com/sports right now');card=await waitCard();const cardMs=Date.now()-T3;
+check('site named: the card comes before any planner call',card&&/read pages on example\.com/.test(card.text)&&planCalls.length===pc0,[planCalls.length-pc0,card&&card.text]);
+await tap('once');await waitIdle();
+check('…the page is read and the planner is asked only once (to finish)',pages.length===pg0+1&&/example\.com\/sports/.test(pages[pg0])&&planCalls.length===pc0+1&&/read_page/.test(planCalls[pc0].last),[pages.slice(pg0),planCalls.length-pc0]);
+const st3b=await steps();check('…and the steps still show a plan',/Plan: Read example\.com first/.test(st3b),st3b);
+console.log('TIMING site named: first card after',cardMs,'ms, planner calls',planCalls.length-pc0,'(before: 2)');
 // 8. the planner is broken -> normal answer, no hang
 plan=['sorry I cannot do json'];a0=answers.length;await type('agent: who won the game');await waitIdle();
 check('broken planner falls back to a normal answer',answers.length===a0+1&&(await ans())==='final answer',await ans());

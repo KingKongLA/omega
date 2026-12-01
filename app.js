@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.25.1';
+const VERSION = '3.26.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -812,6 +812,7 @@ function drivePlaces(t) {
   return [profile.city || 'Los Angeles', ''];
 }
 const WOLFRAM_WHEN = /^(?![\s\S]*\b(drive|driving|road ?trip|code|app|game|script|program|function|website|essay|story|poem)\b)[\s\S]*\b(solve|integrate|integral of|derivative of|differentiate|factor(ize)?|simplify|limit of|equation|calculate|compute|wolfram|how far (is|away)|distance (from|between)|calories (in|of)|nutrition (facts|in|of)|how much (protein|sugar|fat|caffeine) (is )?in|protein in|caffeine in|population of|gdp of|square root|cube root|boiling point|melting point|molar mass|atomic (number|mass|weight)|speed of (light|sound)|how many (days|weeks|hours|minutes|seconds) (until|till|since|between|left)|days (until|till|since)|elevation of|how tall is (mount|mt\.?)|how old is the (earth|universe|sun)|chemical formula|half.?life of)\b/i;
+let fnShop = {}; // today's Fortnite shop, kept until it changes (00:00 UTC)
 const PLUGINS = [
   { id: 'dictionary', icon: '📖', name: 'Dictionary', desc: 'Definitions, how words are said, and examples', when: /\b(define|definition of|meaning of|what does [\w'-]+ mean|what is the meaning|how do you (say|pronounce))\b/i,
     run: async t => { const w = (afterWord(t, /(?:define|definition of|meaning of|pronounce)\s+(?:the word\s+)?["']?([\w'-]+)/i) || afterWord(t, /what does\s+["']?([\w'-]+)["']?\s+mean/i)).toLowerCase(); if (!w) throw new Error('no word'); const d = await fetchT('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w)); const e = d[0]; const lines = [`${e.word}${e.phonetic ? ' ' + e.phonetic : ''}`]; for (const m of e.meanings.slice(0, 3)) for (const x of m.definitions.slice(0, 2)) lines.push(`(${m.partOfSpeech}) ${x.definition}${x.example ? ' Example: "' + x.example + '"' : ''}`); const syn = [...new Set(e.meanings.flatMap(m => m.synonyms || []))].slice(0, 6); if (syn.length) lines.push('Similar words: ' + syn.join(', ')); return { label: 'Dictionary', text: 'DICTIONARY:\n' + lines.join('\n'), sources: [{ title: 'Free Dictionary', url: 'https://dictionaryapi.dev/' }] }; } },
@@ -995,6 +996,37 @@ const PLUGINS = [
         return `• ${h.product_name}${brand ? ' (' + brand + ')' : ''}${h.quantity ? ', ' + h.quantity : ''}: per ${per} ${Math.round(n['energy-kcal_100g'])} cal${n1(n.sugars_100g) ? `, ${r1(n.sugars_100g)} g sugar` : ''}${n1(n.proteins_100g) ? `, ${r1(n.proteins_100g)} g protein` : ''}${n1(n.fat_100g) ? `, ${r1(n.fat_100g)} g fat` : ''}${n1(n.salt_100g) ? `, ${r1(n.salt_100g)} g salt` : ''}${n1(n.caffeine_100g) ? `, ${Math.round(n.caffeine_100g * 1000)} mg caffeine` : ''}${serv}${/^[a-e]$/.test(h.nutriscore_grade || '') ? ` · Nutri-Score ${h.nutriscore_grade.toUpperCase()}` : ''}${al.length ? ' · allergens: ' + al.slice(0, 5).join(', ') : ''}` + (h.code ? ` · openfoodfacts.org/product/${h.code}` : ''); });
       const card = `🥫 Food labels for "${q}" (Open Food Facts):\n` + rows.join('\n');
       return { label: 'Food labels', text: 'FOOD LABELS (Open Food Facts, a free shared database; values per 100 g or 100 ml unless it says per serving; Nutri-Score A = healthiest, E = least healthy; data is added by volunteers, so mention it can be off):\n' + rows.join('\n'), plain: card, sources: [{ title: 'Open Food Facts', url: 'https://world.openfoodfacts.org/' }] }; } },
+  // 3.26.0: Fortnite item shop, news and skins (fortnite-api.com, free, no key). The shop changes once a day (00:00 UTC), so it is kept until then.
+  { id: 'fortnite', icon: '🪂', name: 'Fortnite', desc: 'Today\'s Fortnite item shop (skins, bundles, emotes with V-Bucks prices and how long they stay), "is <skin> in the shop", and the latest Fortnite news', when: /\b(fortnite|item shop|v-?bucks?)\b/i,
+    run: async t => {
+      const src = [{ title: 'Fortnite-API.com', url: 'https://fortnite-api.com/' }], low = t.toLowerCase();
+      if (/\b(news|update|event|what'?s new|patch|season|live event|end event)\b/.test(low) && !/\b(shop|skin|outfit|bundle|emote|cost|price|v-?bucks?)\b/.test(low)) {
+        const n = await fetchT('https://fortnite-api.com/v2/news/br'), m = ((n && n.data && n.data.motds) || []).filter(x => x.title).slice(0, 5);
+        if (!m.length) throw new Error('no fortnite news');
+        const card = '🪂 Fortnite news right now:\n' + m.map(x => `• ${x.title}: ${clip(String(x.body || '').replace(/\s+/g, ' '), 160)}`).join('\n');
+        return { label: 'Fortnite', text: 'FORTNITE NEWS (in-game news screen, live from fortnite-api.com):\n' + card, plain: card, sources: src };
+      }
+      let shop = fnShop.d && fnShop.until > Date.now() ? fnShop.d : null;
+      if (!shop) { const r = await fetchT('https://fortnite-api.com/v2/shop?language=en', { ms: 15000 }); shop = r && r.data; if (!shop || !Array.isArray(shop.entries)) throw new Error('no shop'); const d = new Date(); fnShop = { d: shop, until: Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) + 60000 }; }
+      const name = e => e.bundle ? e.bundle.name : e.brItems && e.brItems.length ? e.brItems[0].name : e.tracks && e.tracks.length ? `${e.tracks[0].title} (Jam Track, ${e.tracks[0].artist})` : e.cars && e.cars.length ? e.cars[0].name : e.instruments && e.instruments.length ? e.instruments[0].name : e.legoKits && e.legoKits.length ? e.legoKits[0].name : '';
+      const kind = e => e.bundle ? 'Bundle' : e.brItems && e.brItems[0] && e.brItems[0].type ? e.brItems[0].type.displayValue : e.tracks ? 'Jam Track' : e.cars ? 'Car' : 'Item';
+      const leaves = e => { const o = new Date(e.outDate), days = Math.round((o - Date.now()) / 864e5); return isNaN(o) ? '' : days < 1 ? 'leaves tonight' : days > 25 ? 'stays all month' : `${days} day${days > 1 ? 's' : ''} left`; };
+      const line = e => `• ${name(e)} (${kind(e)}): ${e.finalPrice.toLocaleString()} V-Bucks${e.regularPrice > e.finalPrice ? ` (was ${e.regularPrice.toLocaleString()})` : ''}, ${leaves(e)}`;
+      const E = shop.entries.filter(e => name(e) && e.finalPrice > 0);
+      const want = cleanQuery(t).replace(/\b(fortnite|item|shop|today'?s?|todays|right now|now|currently|in|the|is|are|was|it|there|any|a|an|how much|much|does|do|cost|costs|price|prices|of|for|v-?bucks?|skins?|outfits?|bundles?|emotes?|back|available|what'?s|whats|what|show|me|tell|check|if|on|sale|still|get|buy|can|i)\b/gi, ' ').replace(/[?!.,"']/g, ' ').replace(/\s+/g, ' ').trim();
+      if (want.length >= 3) { // "is Peely in the shop" / "how much is the Hatsune Miku bundle"
+        const w = want.toLowerCase(), hit = E.filter(e => name(e).toLowerCase().includes(w) || (e.brItems || []).some(b => b.name.toLowerCase().includes(w))).slice(0, 5);
+        if (hit.length) { const card = `🪂 Yes, it's in today's Fortnite shop:\n` + hit.map(line).join('\n'); return { label: 'Fortnite', text: `FORTNITE ITEM SHOP (today, live; Kevin asked about "${want}", it IS in the shop):\n` + card, plain: card, sources: src }; }
+        const c = await fetchT(`https://fortnite-api.com/v2/cosmetics/br/search?name=${encodeURIComponent(want)}&matchMethod=contains`).catch(() => null), x = c && c.data;
+        const card = x ? `🪂 ${x.name} is not in today's Fortnite shop. It's ${/^[aeiou]/i.test(x.rarity.displayValue) ? 'an' : 'a'} ${x.rarity.displayValue} ${x.type.displayValue}${x.set && x.set.value ? ' (' + x.set.value + ' set)' : ''}${x.introduction ? ', ' + x.introduction.text.replace(/\.$/, '').toLowerCase() : ''}. The shop changes every day at 4 PM Pacific.` : `🪂 Nothing called "${want}" is in today's Fortnite shop (${E.length} items). The shop changes every day at 4 PM Pacific.`;
+        return { label: 'Fortnite', text: `FORTNITE ITEM SHOP (today, live; Kevin asked about "${want}", it is NOT in today's shop):\n` + card, plain: card, sources: src };
+      }
+      const pick = [...E.filter(e => e.bundle), ...E.filter(e => !e.bundle && e.brItems && e.brItems[0] && /outfit/i.test(e.brItems[0].type.value))].sort((a, b) => new Date(b.inDate) - new Date(a.inDate) || b.finalPrice - a.finalPrice);
+      const seenN = new Set(), top = pick.filter(e => !seenN.has(name(e)) && seenN.add(name(e))).slice(0, 10);
+      const secs = [...new Set(E.map(e => e.layout && e.layout.name && e.layout.name.trim()).filter(Boolean))].slice(0, 8);
+      const card = `🪂 Fortnite item shop today (${E.length} items${secs.length ? '; sections: ' + secs.join(', ') : ''}):\n` + top.map(line).join('\n') + '\nThe shop changes every day at 4 PM Pacific.';
+      return { label: 'Fortnite', text: 'FORTNITE ITEM SHOP (today, live from fortnite-api.com; newest bundles and outfits first, prices in V-Bucks):\n' + card, plain: card, sources: src };
+    } },
 ];
 // connectors: free ones connect with one tap; some need your own key (it stays on this phone)
 // sports questions the scoreboard can't answer: injuries, odds, matchups, league news
@@ -1022,7 +1054,7 @@ const CONNECTOR_CATALOG = [
   { name: 'CoinGecko', icon: '🪙', url: 'https://mcp.coingecko.com/mcp', desc: 'Crypto extras: trending coins, biggest gainers and losers, crypto news, overall market and side-by-side coin comparisons', when: CRYPTO_EXTRA, hide: /search-coins|send_feedback|get-categories/, drop: ['image', 'sparkline7d', 'icons'], max: 5000 },
   { name: 'GTA 6 Guide', icon: '🎮', url: 'https://tipline.brainy.ae/mcp', desc: 'GTA 6 help: cheat codes, safe codes, missions, fastest cars, characters and places (unofficial guide, every fact has its source)', when: GTA6_WHEN, direct: true, max: 7000 },
   { name: 'OutfitMaker', icon: '👕', url: 'https://outfitmaker.ai/mcp', desc: 'What to wear: outfit ideas for today or tomorrow that fit the weather and where you\'re going (school, work, a date, a party…)', when: WEAR_WHEN, direct: true, hide: /about_outfitmaker|suggest_outfit/ },
-  { name: 'My PC', icon: '💻', url: '', bridge: true, needsKey: 'Start OMEGA Bridge on your Windows PC (free helper, see the guide in OMEGA\'s GitHub, folder bridge). Then scan the QR code it shows with your iPhone camera, or paste its pairing link here.', desc: 'OMEGA Bridge: look at files and the screen on your PC, save files and run commands there, only when you tap Allow (changes also ask "Are you sure?")' },
+  { name: 'My PC', icon: '💻', url: '', bridge: true, needsKey: 'Start OMEGA Bridge on your Windows PC (free helper, see the guide in OMEGA\'s GitHub, folder bridge). Then scan the QR code it shows with your iPhone camera, or paste its pairing link here.', desc: 'OMEGA Bridge: look at files and the screen on your PC, save files, run commands and use a real browser there (open, click, type), only when you tap Allow (changes also ask "Are you sure?")' },
   { name: 'Zapier', icon: '⚡', url: '', needsKey: 'Go to mcp.zapier.com, make your MCP server, copy its address and paste it in the address box', desc: 'Connect 8,000+ apps (Gmail, Sheets, Calendar…) through your Zapier account', manual: true },
 ];
 const connOf = c => CONNECTOR_CATALOG.find(x => x.name === c.name) || {};
@@ -2474,7 +2506,7 @@ async function answerInCloud(text, live, att, ui, turn, media = []) {
 const AGENT_WHEN = /^(?:hey |yo |ok |omega,? )*agent\b[:,]?\s+\S|\b(use your tools|step by step using (the )?(web|internet|tools)|work (it|this) out step by step|look (it|this|that) up and then|research .{3,80} (and|then) (compare|pick|make|write|tell)|(go to|open|visit|check) (https?:\/\/)?[\w-]+(\.[\w-]+)*\.(com|org|net|io|dev|app|gov|edu|co|ai)\b\S* and)\b/i;
 const AGENT_RISKY_WORDS = new Set('delete remove erase drop destroy overwrite send post publish tweet reply email buy order purchase pay checkout book reserve install uninstall upgrade update transfer create write edit modify move rename cancel subscribe run exec execute shell kill'.split(' '));
 const agentRisky = name => String(name).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).some(w => AGENT_RISKY_WORDS.has(w));
-const PC_WHEN = /\b(my (pc|computer|laptop|desktop computer)|on (the|my) (pc|computer|laptop)|(my|the) (desktop|documents|downloads|omega) folder|(in|from|on) my (files|folders?|desktop|documents|downloads)|screenshot (of )?(my|the) (screen|pc|computer|desktop)|what'?s on my (screen|pc|computer)|(take|grab) a screenshot)\b/i;
+const PC_WHEN = /\b(my (pc|computer|laptop|desktop computer)|on (the|my) (pc|computer|laptop)|(my|the) (desktop|documents|downloads|omega) folder|(in|from|on) my (files|folders?|desktop|documents|downloads)|screenshot (of )?(my|the) (screen|pc|computer|desktop)|what'?s on my (screen|pc|computer)|(take|grab) a screenshot|(in|on|with|using) my (pc'?s |computer'?s |own )?(browser|chrome|edge)|browser on my (pc|computer|laptop))\b/i;
 const bridgeConn = () => plugSettings().conn.find(c => c.bridge);
 const agentWanted = text => settings.agent !== false && (AGENT_WHEN.test(text) || (!!bridgeConn() && PC_WHEN.test(text)));
 const agentLogAdd = (what, result) => { const L = store.get('agentLog', []); L.push({ t: Date.now(), what: clip(what, 160), result }); store.set('agentLog', L.slice(-100)); };
@@ -2502,9 +2534,15 @@ function askPermission(ui, p) {
   });
 }
 // ---- OMEGA Bridge (your PC): every tool call needs a fresh one-time approval, which OMEGA only asks for after you tap Allow ----
-const BRIDGE_SAY = { list_allowed_folders: 'See which PC folders OMEGA may look at', list_files: 'List the files in a folder', read_file: 'Read a file', search_files: 'Search your files by name', screenshot: 'Take a screenshot of your PC screen', write_file: 'Save a file', run_command: 'Run a command' };
+const BRIDGE_SAY = { list_allowed_folders: 'See which PC folders OMEGA may look at', list_files: 'List the files in a folder', read_file: 'Read a file', search_files: 'Search your files by name', screenshot: 'Take a screenshot of your PC screen', write_file: 'Save a file', run_command: 'Run a command',
+  browser_open: 'Open a page in the browser', browser_look: 'Look at the browser page', browser_click: 'Click on the page in the browser', browser_type: 'Type on the page in the browser', browser_close: 'Close the browser' };
+let bridgePageNow = ''; // the address open in the PC browser right now (shown on click/type cards so Kevin knows where)
 // what the card shows: the exact file + first lines, or the exact command + folder (so Kevin sees what he is saying yes to)
-const bridgeDetail = (name, a) => { a = a || {}; if (name === 'write_file') { const L = String(a.content == null ? '' : a.content).split(/\r?\n/); return `${a.overwrite ? 'REPLACE' : 'New file'}: ${a.path || '?'}\n${L.length} lines:\n${L.slice(0, 6).join('\n')}${L.length > 6 ? '\n…' : ''}`; } if (name === 'run_command') return `Command: ${a.command || '?'}\nIn folder: ${a.folder || 'your first allowed folder'}`; return Object.keys(a).length ? clip(JSON.stringify(a), 240) : ''; };
+const bridgeDetail = (name, a) => { a = a || {}; if (name === 'write_file') { const L = String(a.content == null ? '' : a.content).split(/\r?\n/); return `${a.overwrite ? 'REPLACE' : 'New file'}: ${a.path || '?'}\n${L.length} lines:\n${L.slice(0, 6).join('\n')}${L.length > 6 ? '\n…' : ''}`; } if (name === 'run_command') return `Command: ${a.command || '?'}\nIn folder: ${a.folder || 'your first allowed folder'}`;
+  if (name === 'browser_open') return `Page: ${a.url || '?'}`;
+  if (name === 'browser_click') return `Click: ${/^\d+$/.test(String(a.target)) ? 'item number ' + a.target : '"' + clip(String(a.target || '?'), 80) + '"'}${bridgePageNow ? '\nOn: ' + bridgePageNow : ''}`;
+  if (name === 'browser_type') return `Type: "${clip(String(a.text == null ? '' : a.text), 120)}"\nInto: ${/^\d+$/.test(String(a.target)) ? 'box number ' + a.target : clip(String(a.target || '?'), 60)}${a.enter ? '\nThen press Enter' : ''}${bridgePageNow ? '\nOn: ' + bridgePageNow : ''}`;
+  return Object.keys(a).length ? clip(JSON.stringify(a), 240) : ''; };
 function bridgePairing(v) {
   try {
     const code = String(v).trim().replace(/^.*#bridge=/, '').replace(/[^\w-]/g, ''); if (code.length < 40) return null;
@@ -2519,18 +2557,21 @@ async function bridgeCall(c, name, args, sure) { // sure = Kevin tapped Allow on
   const r = await mcpRPC(c, 'tools/call', { name, arguments: args, _meta: { 'omega/approval': ap.approval } });
   const txt = (r.content || []).filter(p => p.type === 'text').map(p => p.text).join('\n');
   if (r.isError) throw new Error(clip(txt || 'the PC said no', 120));
+  const browser = /^browser_/.test(name), addr = /\nAddress: (\S+)/.exec(txt); if (browser) bridgePageNow = name === 'browser_close' ? '' : addr ? clip(addr[1], 120) : bridgePageNow;
   const shots = (r.content || []).filter(p => p.type === 'image' && /^image\/(png|jpeg|gif|webp)$/.test(p.mimeType) && typeof p.data === 'string').map(p => `data:${p.mimeType};base64,${p.data}`).slice(0, 2);
   let seen = '';
-  if (shots.length) { // a key that can see describes it; otherwise be honest that nobody looked at the pixels
+  if (shots.length && browser) seen = '\n(A picture of the browser window on the PC is shown to Kevin under the answer. The page text above is what it says.)';
+  else if (shots.length) { // a key that can see describes it; otherwise be honest that nobody looked at the pixels
     const seer = usableKeys().find(k => SEES(keyProvider(k)) && !(keyCool[k] > Date.now()));
     if (seer) try { seen = thinkStrip(await cloudChat([{ role: 'user', content: [{ type: 'text', text: 'This picture is from my PC (' + clip(txt, 200) + '). Describe what it shows in 2-4 short lines: apps and windows open, text you can read, anything important.' }, ...shots.map(u => ({ type: 'image_url', image_url: { url: u } }))] }], { maxTokens: 400, temperature: 0.2, bg: true, onText: () => { } })).trim(); } catch (e) { }
     seen = seen ? `\nWHAT IT SHOWS (${keyName(seer)} looked at it just now):\n${clip(seen, 1500)}` : '\n(The picture is shown to Kevin under the answer. Nobody looked at the pixels: no saved key can see pictures, so do not describe it, just say it is shown below.)';
   }
-  return { label: 'My PC', text: `YOUR PC (OMEGA Bridge), ${name}:\n` + clip(txt, 6000) + seen, sources: [], shots };
+  return { label: 'My PC', text: `YOUR PC (OMEGA Bridge), ${name}:\n` + clip(txt, 6000) + seen, sources: [], shots, browser };
 }
-function showShots(ui, shots) { // shown live under the answer, never saved in your chats (they can be big and private)
+function showShots(ui, shots, replace) { // shown live under the answer, never saved in your chats (they can be big and private)
   let d = ui.el.querySelector('.pcshots'); if (!d) { d = document.createElement('div'); d.className = 'pagepics pcshots'; ui.ans.after(d); }
-  for (const u of shots) { const im = new Image(); im.src = u; im.alt = 'From your PC'; im.onclick = () => window.open(u, '_blank'); d.appendChild(im); }
+  if (replace) d.querySelectorAll('img.bshot').forEach(x => x.remove()); // browser steps: keep only the newest picture of the page
+  for (const u of shots) { const im = new Image(); im.src = u; im.alt = 'From your PC'; if (replace) im.className = 'bshot'; im.onclick = () => window.open(u, '_blank'); d.appendChild(im); }
 }
 async function bridgeStopAll(msgEl) {
   const L = plugSettings().conn.filter(c => c.bridge); if (!L.length) { msgEl.textContent = 'No PC is connected.'; return; }
@@ -2541,7 +2582,7 @@ async function bridgePairFromLink() { // opened from the QR code on your PC: ome
   if (!/^#bridge=/.test(location.hash)) return;
   const pc = bridgePairing(location.hash); try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { }
   if (!pc) { alert('That pairing link is broken. Scan the QR code on your PC again.'); return; }
-  if (!confirm('Connect OMEGA Bridge on your PC?\n\nOMEGA will be able to look at the folders you allowed on your PC, take screenshots, save files there and run commands, but only after you tap Allow each time (and "Are you sure?" for saving or running).')) return;
+  if (!confirm('Connect OMEGA Bridge on your PC?\n\nOMEGA will be able to look at the folders you allowed on your PC, take screenshots, save files there, run commands and use a browser window on it, but only after you tap Allow each time (and "Are you sure?" for saving, running, clicking or typing).')) return;
   const box = $('#connMsg'); if (await addConnector(pc, box)) { openSheet('#plugSheet'); renderPlugins(); $('#connMsg').textContent = box.textContent; } else alert(box.textContent || "Couldn't reach your PC. Is OMEGA Bridge still running there?");
 }
 function agentTools() {
@@ -2554,9 +2595,9 @@ function agentTools() {
   if (toolOn('news')) T.push({ name: 'news', args: '{"query":"topic"}', desc: 'latest news headlines on a topic', label: a => `📰 Reading the news about "${clip(a.query, 40)}"`, run: a => toolNews(String(a.query || '')) });
   if (toolOn('weather')) T.push({ name: 'weather', args: '{"place":"city"}', desc: 'weather forecast for a place', label: a => `🌤 Checking the weather in ${clip(a.place || profile.city || 'your city', 30)}`, run: a => toolWeather('weather in ' + (a.place || profile.city || 'Los Angeles')) });
   for (const p of PLUGINS.filter(p => P.on.includes(p.id) && p.id !== 'trivia')) T.push({ name: 'plugin_' + p.id, args: '{"ask":"the question in plain words"}', desc: p.desc, label: () => `${p.icon} Using ${p.name}`, run: a => p.run(String(a.ask || '')) });
-  for (const c of P.conn.filter(c => !c.web)) for (const t of (c.tools || []).filter(t => !(connOf(c).hide && connOf(c).hide.test(t.name))).slice(0, 12)) {
+  for (const c of P.conn.filter(c => !c.web)) for (const t of (c.tools || []).filter(t => !(connOf(c).hide && connOf(c).hide.test(t.name))).slice(0, c.bridge ? 20 : 12)) {
     const risky = agentRisky(t.name) || !!(t.risky);
-    if (c.bridge) { T.push({ name: ('pc__' + t.name).slice(0, 64), args: JSON.stringify(shortSchema(t.schema).args), desc: clip(`your PC (OMEGA Bridge): ${t.description}`, 200), label: a => `💻 ${BRIDGE_SAY[t.name] || 'Using your PC (' + t.name + ')'}${a && a.path ? ': ' + clip(a.path, 40) : a && a.name ? ': ' + clip(a.name, 30) : ''}`,
+    if (c.bridge) { T.push({ name: ('pc__' + t.name).slice(0, 64), args: JSON.stringify(shortSchema(t.schema).args), desc: clip(`your PC (OMEGA Bridge): ${t.description}`, 200), label: a => `💻 ${BRIDGE_SAY[t.name] || 'Using your PC (' + t.name + ')'}${a && a.path ? ': ' + clip(a.path, 40) : a && a.name ? ': ' + clip(a.name, 30) : a && a.url ? ': ' + (hostOf(/^https?:/i.test(a.url) ? a.url : 'https://' + a.url) || clip(a.url, 30)) : ''}`,
       perm: a => ({ key: `pc:${t.name}`, risky, title: `${BRIDGE_SAY[t.name] ? BRIDGE_SAY[t.name].toLowerCase() : 'use ' + t.name} on your PC`, detail: bridgeDetail(t.name, a) }),
       run: a => bridgeCall(c, t.name, a || {}, risky) }); continue; }
     T.push({ name: (c.name.replace(/[^\w]+/g, '_') + '__' + t.name).slice(0, 64), args: JSON.stringify(shortSchema(t.schema).args), desc: clip(`${c.name}: ${t.description}`, 200), label: () => `🧩 Using ${c.name} (${t.name})`,
@@ -2572,24 +2613,37 @@ function firstJSON(s) {
   for (let k = i; k < s.length; k++) { const c = s[k]; if (q) { if (esc2) esc2 = false; else if (c === '\\') esc2 = true; else if (c === '"') q = false; continue; } if (c === '"') q = true; else if (c === '{') d++; else if (c === '}' && --d === 0) return s.slice(i, k + 1); }
   return '';
 }
+// 3.26.0: when the task names a website, the first step is always "open/read that page" (the planner's own rule), so OMEGA does it
+// right away instead of waiting for the planner to say so (one less brain call before the first card: ~1-8 s on the free cloud)
+function agentFirstStep(task, tools) {
+  const m = /(?:^|[\s(])((?:https?:\/\/)?(?:[\w-]+\.)+(?:com|org|net|io|dev|app|gov|edu|co|ai|tv|gg|us|news)(?::\d+)?(?:\/[^\s)]*)?)(?=$|[\s),!?])/i.exec(task);
+  if (!m || /@/.test(m[1])) return null;
+  let url = (/^https?:\/\//i.test(m[1]) ? m[1] : 'https://' + m[1]).replace(/[.,;:]+$/, ''); try { url = new URL(url).href; } catch (e) { return null; } const host = hostOf(url);
+  if (tools.some(t => t.name === 'pc__browser_open') && /\b(browser|chrome|edge)\b/i.test(task) && /\b(my|the) (pc|computer|laptop)\b|\bmy (own )?(browser|chrome|edge)\b/i.test(task)) return { plan: `Open ${host} in the browser on your PC, then go from there`, tool: 'pc__browser_open', args: { url } };
+  if (/\b(pictures?|pics?|photos?|images?)\b/i.test(task) && tools.some(t => t.name === 'look_at_pictures')) return { plan: `Look at the pictures on ${host} first`, tool: 'look_at_pictures', args: { url } };
+  if (!/^(google|bing|duckduckgo|yahoo|search\.yahoo)\.com$/.test(host) && tools.some(t => t.name === 'read_page')) return { plan: `Read ${host} first, then go from there`, tool: 'read_page', args: { url } };
+  return null;
+}
 async function agentRun(text, ui, turn) {
   const tools = agentTools(), seen = new Set(), obs = []; let planned = false;
   const task = text.replace(/^(?:hey |yo |ok |omega,? )*agent\b[:,]?\s*/i, '');
+  let first = agentFirstStep(task, tools), dupOk = first ? 1 : 0;
   const sys = `You are OMEGA's agent planner. You get a task and tools. Work step by step: every reply picks ONE next tool call, or says you are done. You only know what the tool results tell you. Today is ${new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}${profile.city ? `; the user is in ${profile.city}` : ''}.\nTools (name args: what it does):\n` + tools.map(t => `- ${t.name} ${t.args}: ${t.desc}`).join('\n') +
-    '\nReply with ONLY one JSON object and nothing else:\n{"plan":"(first reply only) your plan in one short line","say":"what this step does, a few casual words","tool":"tool name","args":{...}}\nor, when you have enough to answer well (or nothing else would help): {"done":true}\nRules: at most 5 tool calls in total. Never repeat a call. If the task names a website or link, read that page first (read_page with the full https:// address). After a search, read the most useful page if the snippets are not enough. If the user said no to something, do not ask for it again: find another way or finish.';
+    '\nReply with ONLY one JSON object and nothing else:\n{"plan":"(first reply only) your plan in one short line","say":"what this step does, a few casual words","tool":"tool name","args":{...}}\nor, when you have enough to answer well (or nothing else would help): {"done":true}\nRules: at most 5 tool calls in total. Never repeat a call. If the task names a website or link, read that page first (read_page with the full https:// address). After a search, read the most useful page if the snippets are not enough. If the user said no to something, do not ask for it again: find another way or finish.' + (tools.some(t => t.name === 'pc__browser_open') ? ' PC browser: when the user wants something done in the browser on their PC, use pc__browser_open first; its result lists numbered things to click or type in. Then use pc__browser_type / pc__browser_click with that number as "target" (one step at a time, look at each result). Never type passwords or card numbers.' : '');
   ui.work.hidden = false;
   for (let i = 0; i < 6 && !stopFlag; i++) {
     ui.wt.textContent = i ? `🤖 Looking at what I found… (step ${i + 1})` : '🤖 Planning the steps…';
     const sofar = obs.length ? obs.map((o, k) => `#${k + 1} ${o.call}\n${clip(o.text, 2500)}`).join('\n\n') : '(nothing yet)';
-    let out = '';
+    let out = '', j = null;
+    if (first) { j = first; first = null; } else {
     try { out = await Promise.race([cloudChat([{ role: 'system', content: sys }, { role: 'user', content: `Task: ${task}\n\nResults so far:\n${clip(sofar, 9000)}\n\nYour next JSON:` }], { maxTokens: 400, temperature: 0, bg: true, onText: () => { } }), sleep(40000).then(() => '')]); } catch (e) { if (stopFlag) break; }
-    let j = null; try { j = JSON.parse(firstJSON(thinkStrip(out || ''))); } catch (e) { } // some free brains write two or three steps at once: take the first
+    try { j = JSON.parse(firstJSON(thinkStrip(out || ''))); } catch (e) { } } // some free brains write two or three steps at once: take the first
     if (!j) { if (!planned) return false; break; } // the planner was busy or broken: the normal answer path takes over
     if (!planned) { planned = true; step(ui, '🤖 Working on this in steps'); if (j.plan) step(ui, '📝 Plan: ' + clip(j.plan, 140)); }
     if (j.done || !j.tool || obs.length >= 5) break;
-    const t = tools.find(x => x.name === j.tool), args = j.args && typeof j.args === 'object' ? j.args : {}, call = `${j.tool} ${JSON.stringify(args)}`;
+    const t = tools.find(x => x.name === j.tool), args = j.args && typeof j.args === 'object' ? j.args : {}, call = `${j.tool} ${JSON.stringify(args.url ? { ...args, url: (() => { try { return new URL(/^https?:/i.test(args.url) ? args.url : 'https://' + args.url).href; } catch (e) { return args.url; } })() } : args)}`; // same page = same step (example.com = example.com/)
     if (!t) { obs.push({ call, text: `There is no tool called ${j.tool}.` }); continue; }
-    if (seen.has(call)) break; seen.add(call);
+    if (seen.has(call)) { if (dupOk-- > 0) continue; break; } seen.add(call); // the planner may repeat the step OMEGA already did by itself: skip it once
     const bad = t.check && t.check(args); if (bad) { obs.push({ call, text: bad }); continue; }
     if (t.perm) {
       const p = t.perm(args); step(ui, `🔐 Asking you: ${p.title}`); ui.wt.textContent = '🔐 Waiting for your OK…';
@@ -2597,7 +2651,7 @@ async function agentRun(text, ui, turn) {
       if (ok === 'deny') { step(ui, `⛔ Skipped: ${p.title}`); obs.push({ call, text: 'The user said NO to this. Do not do it or ask again.' }); if (stopFlag) break; continue; }
     }
     step(ui, t.label(args)); ui.wt.textContent = j.say ? '🤖 ' + clip(j.say, 80) : t.label(args);
-    try { const r = await Promise.race([t.run(args), sleep(30000).then(() => { throw new Error('took too long'); })]); obs.push({ call, text: r.text }); (r.sources || []).forEach(s => turn.sources.push(s)); if (r.url && r.images) { if (chat) chat.lastPage = r.url; if (r.images.length && !turn.pics) turn.pics = r.images.slice(0, 4); } if (r.shots && r.shots.length) showShots(ui, r.shots); step(ui, `✓ ${r.label || t.name} done`); if (t.perm) agentLogAdd(t.label(args), 'done'); }
+    try { const r = await Promise.race([t.run(args), sleep(30000).then(() => { throw new Error('took too long'); })]); obs.push({ call, text: r.text }); (r.sources || []).forEach(s => turn.sources.push(s)); if (r.url && r.images) { if (chat) chat.lastPage = r.url; if (r.images.length && !turn.pics) turn.pics = r.images.slice(0, 4); } if (r.shots && r.shots.length) showShots(ui, r.shots, r.browser); step(ui, `✓ ${r.label || t.name} done`); if (t.perm) agentLogAdd(t.label(args), 'done'); }
     catch (e) { obs.push({ call, text: 'FAILED: ' + clip(e.message, 120) }); step(ui, `⚠️ ${t.name} didn't work (${clip(e.message, 40)})`); if (t.perm) agentLogAdd(t.label(args), 'failed: ' + clip(e.message, 60)); }
   }
   if (stopFlag) { turn.text = obs.length ? 'Stopped. Here is what I had found so far:\n\n' + obs.map(o => clip(o.text, 600)).join('\n\n') : '(stopped)'; render(ui.ans, turn.text); return true; }
@@ -2819,7 +2873,7 @@ async function send(opts = {}) {
     if (/^(what'?s|whats|what is|what was|what'?s|do you know|do you remember|remember|you remember|tell me)\s+my name\b|^who am i\b|\bwhat(?:'?s| is| was) my name\b/i.test(text) && profile.name) { turn.text = `Your name is ${profile.name}.`; render(ui.ans, turn.text); return; }
     // "what can you do?": a real list of OMEGA's abilities (the brain itself doesn't know them)
     if (!att && /^(?:yo |hey |so |ok |omega,? )*(?:what can (?:you|omega) do|what (?:are|r) (?:your|omega'?s) (?:features|abilities|skills)|what do you do|how do i use (?:you|omega|this)|help|what can i (?:ask|do with) (?:you|omega|this))\??$/i.test(text.trim())) {
-      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\" or \"run node app.js on my PC\". I ask before every step, and saving or running also asks \"Are you sure?\". OMEGA asks before every action.
+      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, 🪂 Fortnite item shop and news, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\", \"run node app.js on my PC\" or \"open youtube.com in my browser on my PC and search lofi\" (a real browser window: I open pages, click and type for you). I ask before every step, and saving, running, clicking or typing also asks \"Are you sure?\". OMEGA asks before every action.
 - **Browse**: say \"go to espn.com\" or paste a link and I read the page for you and show its pictures. Ask \"what's in the pictures on it?\" and I describe them.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Then just say what to change (\"make the button blue\"): I change only those lines and show you what changed, with Undo. Tap Download to save it. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
       render(ui.ans, turn.text); return;
     }

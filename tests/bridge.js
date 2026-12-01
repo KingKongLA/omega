@@ -15,7 +15,7 @@ try { fs.symlinkSync(OUTSIDE, path.join(SHARED, 'sneaky')); } catch (_) { }
 fs.writeFileSync(path.join(BH, 'folders.txt'), '# test\n' + SHARED + '\n');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 fs.writeFileSync(path.join(TMP, 'shot.png'), PNG);
-const bridge = spawn(process.execPath, [path.join(__dirname, '..', 'bridge', 'omega-bridge.js')], { env: { ...process.env, OMEGA_BRIDGE_HOME: BH, OMEGA_BRIDGE_PORT: String(PORT), OMEGA_NO_TUNNEL: '1', OMEGA_NO_OPEN: '1', OMEGA_QUIET: '1', OMEGA_ORIGINS: new URL(process.argv[2]).origin, OMEGA_FAKE_SCREENSHOT: path.join(TMP, 'shot.png') }, stdio: 'ignore' });
+const bridge = spawn(process.execPath, [path.join(__dirname, '..', 'bridge', 'omega-bridge.js')], { env: { ...process.env, OMEGA_BRIDGE_HOME: BH, OMEGA_BRIDGE_PORT: String(PORT), OMEGA_NO_TUNNEL: '1', OMEGA_NO_OPEN: '1', OMEGA_QUIET: '1', OMEGA_NO_BROWSER: '1' /* the browser tools are tested in browserctl.js */, OMEGA_ORIGINS: new URL(process.argv[2]).origin, OMEGA_FAKE_SCREENSHOT: path.join(TMP, 'shot.png') }, stdio: 'ignore' });
 let fails = 0; const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') + n + (x !== undefined && !ok ? ' ' + String(typeof x === 'string' ? x : JSON.stringify(x)).slice(0, 300) : '')); if (!ok) fails++; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const URL0 = `http://localhost:${PORT}/mcp`, GH = 'https://kingkongla.github.io';
