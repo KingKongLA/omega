@@ -1,18 +1,22 @@
 # OMEGA Bridge (for your Windows PC)
 
-OMEGA Bridge is a small free helper. While it runs on your PC, OMEGA on your iPhone can **look at your PC**:
+OMEGA Bridge is a small free helper. While it runs on your PC, OMEGA on your iPhone can **use your PC**:
 
 - list the files in a folder ("what files are in my OMEGA folder on my PC?")
 - read a text file or show a picture ("read notes.txt from my PC")
 - find a file by name ("find my budget file on my PC")
 - take a screenshot of your screen ("take a screenshot of my PC")
+- **new in 0.2:** save a text file ("save this shopping list as list.txt on my PC")
+- **new in 0.2:** run a command or a program ("run node app.js on my PC", "run python hello.py on my PC") and show you what it printed
 
-**This version can only look. It cannot change, delete, run or install anything.**
+**Saving and running always ask twice** (Allow once, then "Are you sure?"). They can never be "always allowed". It cannot delete files, and it never runs commands that could wreck a PC (format, shutdown, wiping a drive...).
 
 ## How it keeps you safe
 
 - **It asks you first, every time.** OMEGA shows a card: *Allow once / Always allow / Deny*. Nothing happens until you tap.
-- **The PC checks too.** The bridge refuses any action that does not carry a one-time "yes" from that card. A "yes" works once, for that exact file, for 60 seconds.
+- **The PC checks too.** The bridge refuses any action that does not carry a one-time "yes" from that card. A "yes" works once, for that exact file or command, for 60 seconds. For saving or running, the PC also needs your "Are you sure? Yes".
+- **Nothing is lost.** Saving over a file you already have only happens if OMEGA asks for it, and the old file is copied to `C:\Users\<you>\.omega-bridge\backups` first. OMEGA shows you what changed (+ added lines, - removed lines).
+- **Commands stay in your folders and stop by themselves.** A command runs inside one of your allowed folders and is stopped after 60 seconds.
 - **Only the folders you pick.** At first that is just one new folder: `C:\Users\<you>\OMEGA`. You choose more (see step 5).
 - **A secret only your PC knows.** It is made on your PC the first time. It is never in OMEGA's code or on GitHub. Keep the pairing link and QR code private: they work like a password.
 - **On only while you want it.** It runs only while its black window is open. Close the window and it is off.
@@ -36,13 +40,18 @@ OMEGA Bridge is a small free helper. While it runs on your PC, OMEGA on your iPh
 - The free Cloudflare link changes each time you start the bridge, so **scan the new QR code** each time (it takes 5 seconds).
 - Ask things like "what's in my Downloads folder on my PC" or "take a screenshot of my PC".
 
+## Already have the bridge? Update it (2 minutes)
+
+1. Close the black OMEGA Bridge window.
+2. Download the ZIP again (step 2 above) and replace the `bridge` folder on your Desktop with the new one. Your secret, folders and log stay (they live in `.omega-bridge`, not in this folder).
+3. Double-click **start-omega-bridge.bat** and scan the QR code again.
+
 ## Coming next (step by step, always with your permission)
 
-- Run code and write files on your PC (with a second "Are you sure?" for anything risky).
 - Open web pages in a real browser on your PC, click and type.
 
 ## For the curious
 
 - `omega-bridge.js` is a tiny MCP server (the same kind of connector OMEGA already uses), listening only on your own PC (`127.0.0.1:8765`). The Cloudflare quick tunnel gives it a private https address.
 - Settings live in `C:\Users\<you>\.omega-bridge\` (`secret.txt`, `folders.txt`, `log.txt`). Delete `secret.txt` and restart to make a new pairing code (the old one stops working).
-- Tested with fake files and a fake phone in `tests/bridge.js` (wrong secret, other websites, missing or reused approvals, folders outside the list, shortcuts that point outside, Stop everything).
+- Tested with fake files and a fake phone in `tests/bridge.js` (wrong secret, other websites, missing or reused approvals, folders outside the list, shortcuts that point outside, Stop everything) and `tests/bridge2.js` (saving and running without the second yes, overwriting, a different command than the one approved, dangerous commands, commands that never end). Not yet tested on a real Windows PC.

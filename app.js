@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.23.0';
+const VERSION = '3.24.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -268,7 +268,17 @@ function rawPlace(text) {
   return m ? m[0].replace(/^\s*(in|for|at|near)\s+/i, '').replace(/\s*(\?|!|\.|\b(today|tonight|tomorrow|right now|now|this week|this weekend|later)\b).*$/i, '').trim() : '';
 }
 const PLACE_ALIASES = { la: 'Los Angeles', 'l.a.': 'Los Angeles', nyc: 'New York', ny: 'New York', sf: 'San Francisco', dc: 'Washington', vegas: 'Las Vegas', philly: 'Philadelphia', 'the bay': 'San Francisco', oc: 'Santa Ana', sd: 'San Diego', chi: 'Chicago', atl: 'Atlanta', nola: 'New Orleans', cdmx: 'Mexico City', 'mexico city': 'Mexico City' };
+// places you ask about are remembered for 30 days (on this phone only), so "weather in LA" twice doesn't look LA up twice (~0.6-1 s each time)
+const geoMem = {};
 async function geocode(place) {
+  const k0 = place.trim().replace(/[.!?]+$/, '').toLowerCase().replace(/\s+/g, ' ');
+  const G = geoMem[k0] || (store.get('geo', {}) || {})[k0];
+  if (G && G.r && Date.now() - G.t < 30 * 864e5) return geoMem[k0] = G, G.r;
+  const r = await geocodeNet(place);
+  try { const e = { t: Date.now(), r: Object.assign({}, r) }; geoMem[k0] = e; const all = store.get('geo', {}) || {}; all[k0] = e; const ks = Object.keys(all); if (ks.length > 80) ks.sort((x, y) => all[x].t - all[y].t).slice(0, ks.length - 80).forEach(x => delete all[x]); store.set('geo', all); } catch (e) { }
+  return r;
+}
+async function geocodeNet(place) {
   const raw = place.trim().replace(/[.!?]+$/, ''); const key = raw.toLowerCase();
   const name = PLACE_ALIASES[key] || raw.split(',')[0];
   // try the full name, then drop extra words from the end ("san diego california" -> "san diego")
@@ -942,6 +952,26 @@ const PLUGINS = [
       const name = p.name + (p.admin1 ? ', ' + p.admin1 : '');
       const card = `🌊 ${name} right now: waves about ${ft(c.wave_height)} ft every ${Math.round(c.wave_period || 0)} s from the ${dir(c.wave_direction || 0)} (${feel(c.wave_height)}). Swell ${ft(c.swell_wave_height)} ft at ${Math.round(c.swell_wave_period || 0)} s.\nNext days: ${days}.\nThis is an open-ocean model, so a sheltered beach can be smaller. Check a surf cam before you paddle out.`;
       return { label: 'Surf', text: 'SURF AND WAVES (Open-Meteo marine model, open water near the spot; wave heights in feet):\n' + card, plain: card, sources: [{ title: 'Open-Meteo Marine', url: 'https://open-meteo.com/en/docs/marine-weather-api' }] }; } },
+  { id: 'tides', icon: '🌊', name: 'Tides', desc: 'High and low tide times and heights for any US beach or harbor, today and the next 2 days ("when is high tide in Santa Monica"), from NOAA', when: /\b((high|low) tides?|tides? (times?|charts?|tables?|schedule|report|today|tomorrow|tonight|this|at|in|for|near|right now)|(the )?tides? (is|are) (high|low|in|out|coming)|when('?s| is| does) (the )?tide|tide (going|coming) (in|out)|king tides?|tide pool(s|ing)?)\b/i,
+    run: async t => {
+      const place = rawPlace(t) ? placeFrom(t) : (t.replace(/\b(when|whens|when's|is|are|does|the|high|low|tides?|times?|charts?|tables?|schedule|report|today|tomorrow|tonight|this|weekend|right|now|at|in|for|near|what|whats|what's|time|going|coming|out|king|pools?|pooling|tide|of|a|on)\b/gi, ' ').replace(/[^\w .'-]/g, ' ').replace(/\s+/g, ' ').trim() || placeFrom(t)), p = await geocode(place);
+      const name = p.name + (p.admin1 ? ', ' + p.admin1 : '');
+      // NOAA's list of ~3,500 tide stations: downloaded once (about 120 KB zipped), kept 30 days as a tiny [id, name, lat, lon] list
+      let S = store.get('tideStations', null);
+      if (!S || !S.list || Date.now() - S.t > 30 * 864e5) { const d = await fetchT('https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json?type=tidepredictions', { ms: 15000 }); S = { t: Date.now(), list: ((d && d.stations) || []).map(x => [x.id, x.name + (x.state ? ', ' + x.state : ''), +(+x.lat).toFixed(3), +(+x.lng).toFixed(3)]) }; if (S.list.length) store.set('tideStations', S); }
+      const km = (a, b, c, d2) => { const r = Math.PI / 180, x = (d2 - b) * r * Math.cos((a + c) / 2 * r), y = (c - a) * r; return Math.sqrt(x * x + y * y) * 6371; };
+      let best = null, bd = 1e9; for (const s2 of S.list) { const k = km(p.latitude, p.longitude, s2[2], s2[3]); if (k < bd) { bd = k; best = s2; } }
+      if (!best || bd > 80) { const card = `🌊 I couldn't find a tide station near ${name}. Tide times here come from NOAA, which covers US coasts (and a few US islands).`; return { label: 'Tides', text: 'TIDES: ' + card, plain: card, sources: [] }; }
+      const ymd = d => d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+      const day0 = new Date(); if (/\btomorrow\b/i.test(t)) day0.setDate(day0.getDate() + 1);
+      const d = await fetchT(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&station=${best[0]}&begin_date=${ymd(day0)}&range=72&datum=MLLW&time_zone=lst_ldt&units=english&interval=hilo&format=json&application=omega`);
+      const P = (d && d.predictions) || []; if (!P.length) throw new Error((d && d.error && d.error.message) || 'no tide data');
+      const byDay = {}; for (const x of P) { const [dd, hm] = x.t.split(' '); (byDay[dd] = byDay[dd] || []).push(`${x.type === 'H' ? 'High' : 'Low'} ${new Date('2000-01-01T' + hm + ':00').toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} (${(+x.v).toFixed(1)} ft)`); }
+      const today = ymd(new Date()).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3'), tom = ymd(new Date(Date.now() + 864e5)).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3');
+      const lbl = dd => dd === today ? 'Today' : dd === tom ? 'Tomorrow' : new Date(dd + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' });
+      const next = P.find(x => new Date(x.t.replace(' ', 'T')) > new Date());
+      const card = `🌊 Tides at ${best[1]}${bd > 3 ? ` (closest station, ${Math.round(bd * 0.621)} mi from ${p.name})` : ''}:\n` + Object.keys(byDay).slice(0, 3).map(dd => `${lbl(dd)}: ${byDay[dd].join(' · ')}`).join('\n') + (next && byDay[today] ? `\nNext: ${next.type === 'H' ? 'high' : 'low'} tide at ${new Date(next.t.replace(' ', 'T')).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.` : '') + '\nHeights are above the average low-water line. Times are local.';
+      return { label: 'Tides', text: 'TIDE TIMES (official NOAA predictions, local time, heights in feet; Kevin asked about ' + name + '):\n' + card, plain: card, sources: [{ title: 'NOAA Tides & Currents: ' + best[1], url: 'https://tidesandcurrents.noaa.gov/noaatidepredictions.html?id=' + best[0] }] }; } },
   { id: 'alerts', icon: '⚠️', name: 'Weather alerts', desc: 'Official warnings, watches and advisories (storms, floods, wind, heat, fire) for any US city, from the National Weather Service', when: /\b(weather (alerts?|warnings?|advisor(y|ies)|watch(es)?)|(storm|flood|flash flood|fire|wind|heat|excessive heat|freeze|frost|winter storm|winter weather|tornado|hurricane|tropical storm|tsunami|red flag|high surf|blizzard|dense fog|severe thunderstorm|severe weather|rip current|air quality) (warnings?|watch(es)?|advisor(y|ies)|alerts?)|any (weather )?(warnings?|alerts?|advisor(y|ies))( for| in| near| today| right now|\?|$)|is there an? (storm|flood|tornado|hurricane|tsunami|fire) (warning|watch|coming)|national weather service|\bnws\b)/i,
     run: async t => { const place = placeFrom(t), p = await geocode(place), name = p.name + (p.admin1 ? ', ' + p.admin1 : '');
       if (p.country_code && p.country_code !== 'US') { const card = `⚠️ Official weather alerts only cover the US (National Weather Service). ${name} is outside the US, so check the local weather service there.`; return { label: 'Weather alerts', text: 'WEATHER ALERTS: ' + card, plain: card, sources: [] }; }
@@ -986,7 +1016,7 @@ const CONNECTOR_CATALOG = [
   { name: "What's Up In", icon: '🎟️', url: 'https://whatsupin.ai/mcp', desc: 'Events: concerts, comedy, festivals, food, sports and free things to do in LA and 35+ big cities', when: /^(?![\s\S]*\b(tv|netflix|hulu|episodes?|current events|news)\b)([\s\S]*\b(events?|concerts?|shows?|gigs?|festivals?|comedy|stand-?up|parties|party|nightlife|live music|exhibits?|markets?)\b[\s\S]*\b(tonight|today|tomorrow|this (week|weekend|month|friday|saturday|sunday)|next (week|weekend)|in [a-z]{2,}|near|around)\b|[\s\S]*\b(things|stuff|something fun) to do\b|[\s\S]*\bwhat'?s (happening|going on)\b)/i, defaults: { limit: 10 }, hide: /list_cities|get_city|get_event/, drop: ['sources', 'first_seen', 'last_seen', 'last_fetched', 'changed', 'posted_by_sources', 'rv', 'id', 'region', 'categories', 'searched', 'guidance', 'briefing_url', 'data_generated', 'coverage', 'attribution', 'by_day', 'search'], max: 6000 },
   { name: 'Sports Live', icon: '🏈', url: 'https://sports-scores-mcp.sigrunner.workers.dev/mcp', desc: 'Sports extras: injury reports, betting odds and spreads, matchup form and the latest league news (NFL, NBA, MLB, NHL, soccer, college, UFC)', when: SPORTS_EXTRA, hide: /list_sports|list_odds_leagues/, defaults: { limit: 12 }, drop: ['field_safety', 'see_also', 'served_at_utc', 'source_timestamp', 'league_id', 'season', 'round', 'source_updated_utc', 'data_age_seconds', 'status_raw', 'source', 'provider', 'freshest_data_age_seconds'], max: 6000 },
   { name: 'CoinGecko', icon: '🪙', url: 'https://mcp.coingecko.com/mcp', desc: 'Crypto extras: trending coins, biggest gainers and losers, crypto news, overall market and side-by-side coin comparisons', when: CRYPTO_EXTRA, hide: /search-coins|send_feedback|get-categories/, drop: ['image', 'sparkline7d', 'icons'], max: 5000 },
-  { name: 'My PC', icon: '💻', url: '', bridge: true, needsKey: 'Start OMEGA Bridge on your Windows PC (free helper, see the guide in OMEGA\'s GitHub, folder bridge). Then scan the QR code it shows with your iPhone camera, or paste its pairing link here.', desc: 'OMEGA Bridge: look at files and the screen on your PC, only when you tap Allow (read-only for now)' },
+  { name: 'My PC', icon: '💻', url: '', bridge: true, needsKey: 'Start OMEGA Bridge on your Windows PC (free helper, see the guide in OMEGA\'s GitHub, folder bridge). Then scan the QR code it shows with your iPhone camera, or paste its pairing link here.', desc: 'OMEGA Bridge: look at files and the screen on your PC, save files and run commands there, only when you tap Allow (changes also ask "Are you sure?")' },
   { name: 'Zapier', icon: '⚡', url: '', needsKey: 'Go to mcp.zapier.com, make your MCP server, copy its address and paste it in the address box', desc: 'Connect 8,000+ apps (Gmail, Sheets, Calendar…) through your Zapier account', manual: true },
 ];
 const connOf = c => CONNECTOR_CATALOG.find(x => x.name === c.name) || {};
@@ -1099,7 +1129,7 @@ async function mcpConnect(c) {
   if (!(c.id in mcpSid)) mcpSid[c.id] = ''; // connected, even when the server keeps no session
   await mcpRPC(c, 'notifications/initialized', {}, true).catch(() => { });
   const r = await mcpRPC(c, 'tools/list', {});
-  c.tools = (r.tools || []).slice(0, 40).map(t => ({ name: t.name, description: clip(t.description || '', 400), schema: t.inputSchema || {} }));
+  c.tools = (r.tools || []).slice(0, 40).map(t => ({ name: t.name, description: clip(t.description || '', 400), schema: t.inputSchema || {}, ...(t.annotations && t.annotations.destructiveHint ? { risky: true } : {}) }));
   c.ok = Date.now(); return c;
 }
 async function mcpCall(c, name, args) {
@@ -2352,7 +2382,9 @@ function askPermission(ui, p) {
   });
 }
 // ---- OMEGA Bridge (your PC): every tool call needs a fresh one-time approval, which OMEGA only asks for after you tap Allow ----
-const BRIDGE_SAY = { list_allowed_folders: 'See which PC folders OMEGA may look at', list_files: 'List the files in a folder', read_file: 'Read a file', search_files: 'Search your files by name', screenshot: 'Take a screenshot of your PC screen' };
+const BRIDGE_SAY = { list_allowed_folders: 'See which PC folders OMEGA may look at', list_files: 'List the files in a folder', read_file: 'Read a file', search_files: 'Search your files by name', screenshot: 'Take a screenshot of your PC screen', write_file: 'Save a file', run_command: 'Run a command' };
+// what the card shows: the exact file + first lines, or the exact command + folder (so Kevin sees what he is saying yes to)
+const bridgeDetail = (name, a) => { a = a || {}; if (name === 'write_file') { const L = String(a.content == null ? '' : a.content).split(/\r?\n/); return `${a.overwrite ? 'REPLACE' : 'New file'}: ${a.path || '?'}\n${L.length} lines:\n${L.slice(0, 6).join('\n')}${L.length > 6 ? '\n…' : ''}`; } if (name === 'run_command') return `Command: ${a.command || '?'}\nIn folder: ${a.folder || 'your first allowed folder'}`; return Object.keys(a).length ? clip(JSON.stringify(a), 240) : ''; };
 function bridgePairing(v) {
   try {
     const code = String(v).trim().replace(/^.*#bridge=/, '').replace(/[^\w-]/g, ''); if (code.length < 40) return null;
@@ -2361,9 +2393,9 @@ function bridgePairing(v) {
     return { name: 'My PC', url: j.u, token: j.s, bridge: true };
   } catch (e) { return null; }
 }
-async function bridgeCall(c, name, args) {
+async function bridgeCall(c, name, args, sure) { // sure = Kevin tapped Allow once AND "Are you sure? Yes" (only risky tools get that card)
   if (!(c.id in mcpSid)) await mcpConnect(c);
-  const ap = await mcpRPC(c, 'omega/approve', { name, arguments: args }); // the bridge refuses any call without this one-time approval
+  const ap = await mcpRPC(c, 'omega/approve', sure ? { name, arguments: args, confirmed: true } : { name, arguments: args }); // the bridge refuses any call without this one-time approval
   const r = await mcpRPC(c, 'tools/call', { name, arguments: args, _meta: { 'omega/approval': ap.approval } });
   const txt = (r.content || []).filter(p => p.type === 'text').map(p => p.text).join('\n');
   if (r.isError) throw new Error(clip(txt || 'the PC said no', 120));
@@ -2389,7 +2421,7 @@ async function bridgePairFromLink() { // opened from the QR code on your PC: ome
   if (!/^#bridge=/.test(location.hash)) return;
   const pc = bridgePairing(location.hash); try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { }
   if (!pc) { alert('That pairing link is broken. Scan the QR code on your PC again.'); return; }
-  if (!confirm('Connect OMEGA Bridge on your PC?\n\nOMEGA will be able to look at the folders you allowed on your PC and take screenshots, but only after you tap Allow each time.')) return;
+  if (!confirm('Connect OMEGA Bridge on your PC?\n\nOMEGA will be able to look at the folders you allowed on your PC, take screenshots, save files there and run commands, but only after you tap Allow each time (and "Are you sure?" for saving or running).')) return;
   const box = $('#connMsg'); if (await addConnector(pc, box)) { openSheet('#plugSheet'); renderPlugins(); $('#connMsg').textContent = box.textContent; } else alert(box.textContent || "Couldn't reach your PC. Is OMEGA Bridge still running there?");
 }
 function agentTools() {
@@ -2403,10 +2435,10 @@ function agentTools() {
   if (toolOn('weather')) T.push({ name: 'weather', args: '{"place":"city"}', desc: 'weather forecast for a place', label: a => `🌤 Checking the weather in ${clip(a.place || profile.city || 'your city', 30)}`, run: a => toolWeather('weather in ' + (a.place || profile.city || 'Los Angeles')) });
   for (const p of PLUGINS.filter(p => P.on.includes(p.id) && p.id !== 'trivia')) T.push({ name: 'plugin_' + p.id, args: '{"ask":"the question in plain words"}', desc: p.desc, label: () => `${p.icon} Using ${p.name}`, run: a => p.run(String(a.ask || '')) });
   for (const c of P.conn.filter(c => !c.web)) for (const t of (c.tools || []).filter(t => !(connOf(c).hide && connOf(c).hide.test(t.name))).slice(0, 12)) {
-    const risky = agentRisky(t.name);
+    const risky = agentRisky(t.name) || !!(t.risky);
     if (c.bridge) { T.push({ name: ('pc__' + t.name).slice(0, 64), args: JSON.stringify(shortSchema(t.schema).args), desc: clip(`your PC (OMEGA Bridge): ${t.description}`, 200), label: a => `💻 ${BRIDGE_SAY[t.name] || 'Using your PC (' + t.name + ')'}${a && a.path ? ': ' + clip(a.path, 40) : a && a.name ? ': ' + clip(a.name, 30) : ''}`,
-      perm: a => ({ key: `pc:${t.name}`, risky, title: `${BRIDGE_SAY[t.name] ? BRIDGE_SAY[t.name].toLowerCase() : 'use ' + t.name} on your PC`, detail: Object.keys(a || {}).length ? clip(JSON.stringify(a), 240) : '' }),
-      run: a => bridgeCall(c, t.name, a || {}) }); continue; }
+      perm: a => ({ key: `pc:${t.name}`, risky, title: `${BRIDGE_SAY[t.name] ? BRIDGE_SAY[t.name].toLowerCase() : 'use ' + t.name} on your PC`, detail: bridgeDetail(t.name, a) }),
+      run: a => bridgeCall(c, t.name, a || {}, risky) }); continue; }
     T.push({ name: (c.name.replace(/[^\w]+/g, '_') + '__' + t.name).slice(0, 64), args: JSON.stringify(shortSchema(t.schema).args), desc: clip(`${c.name}: ${t.description}`, 200), label: () => `🧩 Using ${c.name} (${t.name})`,
       perm: a => ({ key: `tool:${c.name}:${t.name}`, risky, title: `use ${c.name} → ${t.name}`, detail: Object.keys(a || {}).length ? clip(JSON.stringify(a), 240) : '' }),
       run: async a => ({ label: c.name, text: `${c.name.toUpperCase()} CONNECTOR, tool ${t.name}:\n` + clip(await mcpCall(c, t.name, a || {}), 5000), sources: [] }) });
@@ -2667,7 +2699,7 @@ async function send(opts = {}) {
     if (/^(what'?s|whats|what is|what was|what'?s|do you know|do you remember|remember|you remember|tell me)\s+my name\b|^who am i\b|\bwhat(?:'?s| is| was) my name\b/i.test(text) && profile.name) { turn.text = `Your name is ${profile.name}.`; render(ui.ans, turn.text); return; }
     // "what can you do?": a real list of OMEGA's abilities (the brain itself doesn't know them)
     if (!att && /^(?:yo |hey |so |ok |omega,? )*(?:what can (?:you|omega) do|what (?:are|r) (?:your|omega'?s) (?:features|abilities|skills)|what do you do|how do i use (?:you|omega|this)|help|what can i (?:ask|do with) (?:you|omega|this))\??$/i.test(text.trim())) {
-      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, ⚠️ weather alerts, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\" or \"take a screenshot of my PC\". OMEGA asks before every action.
+      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\" or \"run node app.js on my PC\". I ask before every step, and saving or running also asks \"Are you sure?\". OMEGA asks before every action.
 - **Browse**: say \"go to espn.com\" or paste a link and I read the page for you and show its pictures. Ask \"what's in the pictures on it?\" and I describe them.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Then just say what to change (\"make the button blue\"): I change only those lines and show you what changed, with Undo. Tap Download to save it. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
       render(ui.ans, turn.text); return;
     }

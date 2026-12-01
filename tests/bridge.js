@@ -36,7 +36,8 @@ const logText = () => { try { return fs.readFileSync(path.join(BH, 'log.txt'), '
   const init = await rpc('initialize', { protocolVersion: '2025-06-18' }, { secret: S });
   check('MCP initialize works (name omega-bridge)', init.j && init.j.result && init.j.result.serverInfo.name === 'omega-bridge', init.j);
   const tl = await rpc('tools/list', {}, { secret: S }); const names = ((tl.j.result || {}).tools || []).map(t => t.name);
-  check('read-only tools only (list, read, search, screenshot)', names.join() === 'list_allowed_folders,list_files,read_file,search_files,screenshot' && tl.j.result.tools.every(t => t.annotations.readOnlyHint), names);
+  const RO = ['list_allowed_folders', 'list_files', 'read_file', 'search_files', 'screenshot'];
+  check('look tools are marked read-only; only write_file and run_command can change things (3.24.0)', names.join() === RO.concat('write_file', 'run_command').join() && tl.j.result.tools.every(t => RO.includes(t.name) ? t.annotations.readOnlyHint : t.annotations.destructiveHint && !t.annotations.readOnlyHint), names);
   let r = await rpc('tools/call', { name: 'list_files', arguments: {} }, { secret: S });
   check('a tool call WITHOUT approval is refused', r.j.error && /Not approved/.test(r.j.error.message), r.j);
   r = await rpc('tools/call', { name: 'list_files', arguments: {}, _meta: { 'omega/approval': 'made-up-approval' } }, { secret: S });
@@ -62,7 +63,7 @@ const logText = () => { try { return fs.readFileSync(path.join(BH, 'log.txt'), '
   check('search_files finds a file by name', r.result && /budget\.csv/.test(r.result.content[0].text) && !/passwords/.test(r.result.content[0].text), r);
   r = await call('screenshot', {});
   check('screenshot returns a picture', r.result && r.result.content.some(c => c.type === 'image' && c.mimeType === 'image/png' && c.data.length > 20), r);
-  check('no write/delete/run tools exist yet (read-only)', !(await rpc('omega/approve', { name: 'delete_file', arguments: {} }, { secret: S })).j.result);
+  check('no delete tool exists (made-up tools get no approval)', !(await rpc('omega/approve', { name: 'delete_file', arguments: {} }, { secret: S })).j.result);
   const pairLocal = await fetch(`http://localhost:${PORT}/pair`);
   check('pairing page opens on the PC itself', pairLocal.status === 200 && /OMEGA Bridge is on/.test(await pairLocal.text()));
   const pairTunnel = await fetch(`http://localhost:${PORT}/pair`, { headers: { 'cf-connecting-ip': '1.2.3.4' } });
@@ -97,7 +98,7 @@ const logText = () => { try { return fs.readFileSync(path.join(BH, 'log.txt'), '
   await pg.goto(process.argv[2] + '#bridge=' + code); await sleep(5000);
   check('pairing link asks "Connect OMEGA Bridge on your PC?"', dialogs.some(d => /Connect OMEGA Bridge on your PC/.test(d)), dialogs);
   const conn = await pg.evaluate(() => (JSON.parse(localStorage.getItem('omega.settings') || '{}').plugins.conn || []).filter(c => c.bridge).map(c => ({ name: c.name, tools: (c.tools || []).length })));
-  check('after OK: "My PC" connector is added with its 5 tools', conn.length === 1 && conn[0].name === 'My PC' && conn[0].tools === 5, conn);
+  check('after OK: "My PC" connector is added with its 7 tools', conn.length === 1 && conn[0].name === 'My PC' && conn[0].tools === 7, conn);
   check('the secret is removed from the address bar', !(await pg.evaluate(() => location.href)).includes('#bridge='));
   check('Plug-ins shows My PC and the PC controls', await pg.evaluate(() => [...document.querySelectorAll('#plugMine .plugrow b')].some(b => b.textContent === 'My PC') && !document.querySelector('#pcBox').hidden && !!document.querySelector('#pcStop')));
   await pg.evaluate(() => document.querySelector('#plugSheet [data-close]').click());

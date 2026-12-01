@@ -2,7 +2,7 @@
 title OMEGA Bridge (close this window to turn it off)
 cd /d "%~dp0"
 echo.
-echo  OMEGA Bridge - lets OMEGA on your phone look at this PC, only when you tap Allow.
+echo  OMEGA Bridge - lets OMEGA on your phone use this PC, only when you tap Allow.
 echo.
 where node >nul 2>nul
 if errorlevel 1 (

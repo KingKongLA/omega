@@ -4,21 +4,22 @@
 // - Every request needs the long secret made on THIS PC (it is never in the OMEGA code or on GitHub).
 // - Every tool call needs a one-time approval that OMEGA only gets after you tap Allow on your phone.
 // - It can only see the folders listed in folders.txt. Everything it does is written to log.txt.
-// - This version is READ-ONLY: list files, read files, search file names, take a screenshot. It cannot change anything.
+// - Looking (list, read, search, screenshot) needs one Allow. Changing things (write a file, run a command) needs Allow
+//   AND "Are you sure?" on the phone: the bridge refuses those without the second yes. Overwritten files are backed up first.
 // No extra installs needed: plain Node.js (https://nodejs.org). For phone access it uses a free Cloudflare quick tunnel.
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto'), { spawn, execFile } = require('child_process'), readline = require('readline');
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const PORT = +process.env.OMEGA_BRIDGE_PORT || 8765;
 const HOME = process.env.OMEGA_BRIDGE_HOME || path.join(os.homedir(), '.omega-bridge');
 const ORIGINS = ['https://kingkongla.github.io', ...(process.env.OMEGA_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)];
 const APP = 'https://kingkongla.github.io/omega/';
-const MAX_READ = 100 * 1024, MAX_IMG = 3 * 1024 * 1024;
+const MAX_READ = 100 * 1024, MAX_IMG = 3 * 1024 * 1024, MAX_WRITE = 1024 * 1024, MAX_OUT = 20 * 1024, RUN_TIMEOUT = +process.env.OMEGA_RUN_TIMEOUT || 60000;
 
 // ---------- setup: secret, allowed folders, log ----------
 fs.mkdirSync(HOME, { recursive: true });
-const SECRET_FILE = path.join(HOME, 'secret.txt'), FOLDERS_FILE = path.join(HOME, 'folders.txt'), LOG_FILE = path.join(HOME, 'log.txt');
+const SECRET_FILE = path.join(HOME, 'secret.txt'), FOLDERS_FILE = path.join(HOME, 'folders.txt'), LOG_FILE = path.join(HOME, 'log.txt'), BACKUPS = path.join(HOME, 'backups');
 let SECRET = '';
 try { SECRET = fs.readFileSync(SECRET_FILE, 'utf8').trim(); } catch (_) { }
 if (SECRET.length < 40) { SECRET = crypto.randomBytes(32).toString('base64url'); fs.writeFileSync(SECRET_FILE, SECRET + '\n', { mode: 0o600 }); }
@@ -52,6 +53,25 @@ function safePath(p) {
   if (!FOLDERS.some(f => r === f || r.startsWith(f.endsWith(path.sep) ? f : f + path.sep))) throw new Error('Not allowed: that is outside the folders in folders.txt.');
   return r;
 }
+// a NEW file may not exist yet: then its folder must exist and be inside an allowed folder
+function safeNewPath(p) {
+  if (typeof p !== 'string' || !p.trim()) throw new Error('Give a file path.');
+  let full = p.trim(); if (!path.isAbsolute(full)) full = path.join(FOLDERS[0] || os.homedir(), full);
+  full = path.resolve(full); if (fs.existsSync(full)) return safePath(full);
+  const dir = safePath(path.dirname(full)); if (!fs.statSync(dir).isDirectory()) throw new Error('That folder does not exist.');
+  return path.join(dir, path.basename(full));
+}
+// a very short "what changed" (like Claude Code shows): +added -removed lines and the first few changes
+function lineDiff(a, b) {
+  const A = a.split(/\r?\n/), B = b.split(/\r?\n/), setA = new Map(), setB = new Map();
+  A.forEach(l => setA.set(l, (setA.get(l) || 0) + 1)); B.forEach(l => setB.set(l, (setB.get(l) || 0) + 1));
+  const gone = [], added = [], cA = new Map(setB), cB = new Map(setA);
+  for (const l of A) { if (cA.get(l) > 0) cA.set(l, cA.get(l) - 1); else gone.push(l); }
+  for (const l of B) { if (cB.get(l) > 0) cB.set(l, cB.get(l) - 1); else added.push(l); }
+  return `+${added.length} -${gone.length} lines` + (gone.length || added.length ? '\n' + [...gone.slice(0, 6).map(l => '- ' + l.slice(0, 120)), ...added.slice(0, 6).map(l => '+ ' + l.slice(0, 120))].join('\n') : '');
+}
+// commands that can wreck a PC are never run, even with two yeses
+const NEVER_RUN = /\b(format(\.com)?\s+[a-z]:|diskpart|bcdedit|shutdown|restart-computer|stop-computer|cipher\s+\/w|reg(\.exe)?\s+delete|vssadmin|wbadmin|mkfs|dd\s+if=|:\(\)\s*\{|takeown|icacls\s+[a-z]:\\\s)|\b(rd|rmdir)\s+\/s\s+\/q\s+[a-z]:\\?\s*$|\bdel\s+\/[sfq].*\s[a-z]:\\\*?\s*$|\brm\s+-[a-z]*r[a-z]*f?\s+(\/|~)\s*$|remove-item\s+.*-recurse.*\s[a-z]:\\\s*$/i;
 const IMG = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 const text = t => ({ content: [{ type: 'text', text: t }] });
 
@@ -87,6 +107,31 @@ const TOOLS = {
     } },
   screenshot: { description: 'Take a screenshot of the PC screen and show it.', schema: { type: 'object', properties: {} },
     run: async () => { const png = await screenshot(); return { content: [{ type: 'text', text: `Screenshot of the PC screen (${(png.length / 1024).toFixed(0)} KB).` }, { type: 'image', data: png.toString('base64'), mimeType: 'image/png' }] }; } },
+  write_file: { risky: true, description: 'Save a text file inside an allowed folder (new file, or replace one with overwrite:true; the old one is backed up first).', schema: { type: 'object', properties: { path: { type: 'string', description: 'file path' }, content: { type: 'string', description: 'the full text to save' }, overwrite: { type: 'boolean', description: 'true to replace a file that already exists' } }, required: ['path', 'content'] },
+    run: a => {
+      const f = safeNewPath(a.path), body = String(a.content == null ? '' : a.content);
+      if (Buffer.byteLength(body) > MAX_WRITE) throw new Error('That is too big to save (over 1 MB).');
+      let old = null; if (fs.existsSync(f)) { if (fs.statSync(f).isDirectory()) throw new Error('That is a folder, not a file.'); if (a.overwrite !== true) throw new Error('A file with that name already exists. Ask again with overwrite to replace it (the old one is backed up).'); old = fs.readFileSync(f, 'utf8'); }
+      let backup = ''; if (old !== null) { fs.mkdirSync(BACKUPS, { recursive: true }); backup = path.join(BACKUPS, new Date().toISOString().replace(/[:.]/g, '-') + '-' + path.basename(f)); fs.copyFileSync(f, backup); }
+      fs.writeFileSync(f, body, 'utf8');
+      return text(old === null ? `Saved a new file: ${f} (${Buffer.byteLength(body)} bytes, ${body.split(/\r?\n/).length} lines).` : `Replaced ${f}. What changed: ${lineDiff(old, body)}\nThe old version is backed up at ${backup}`);
+    } },
+  run_command: { risky: true, description: 'Run a command on the PC (cmd on Windows) inside an allowed folder and show its output. Stops after 60 seconds.', schema: { type: 'object', properties: { command: { type: 'string', description: 'the command, e.g. "node app.js" or "dir"' }, folder: { type: 'string', description: 'allowed folder to run it in (default: the first one)' } }, required: ['command'] },
+    run: a => {
+      const cmd = String(a.command || '').trim(); if (!cmd) throw new Error('Say what command to run.'); if (cmd.length > 2000) throw new Error('That command is too long.');
+      if (NEVER_RUN.test(cmd)) throw new Error('OMEGA Bridge never runs that kind of command (it could wreck the PC).');
+      const cwd = safePath(a.folder || FOLDERS[0] || ''); if (!fs.statSync(cwd).isDirectory()) throw new Error('That is a file, not a folder.');
+      return new Promise(res => {
+        const shell = process.platform === 'win32' ? ['cmd.exe', ['/d', '/s', '/c', '"' + cmd + '"']] /* same as Node's own shell:true on Windows */ : ['/bin/sh', ['-c', cmd]];
+        const t0 = Date.now(), ch = spawn(shell[0], shell[1], { cwd, windowsHide: true, env: process.env, windowsVerbatimArguments: true, detached: process.platform !== 'win32' });
+        let out = '', cut = false, timedOut = false; const add = d => { if (out.length < MAX_OUT) out += d; else cut = true; };
+        ch.stdout.on('data', add); ch.stderr.on('data', add); try { ch.stdin.end(); } catch (_) { }
+        const timer = setTimeout(() => { timedOut = true; try { process.platform === 'win32' ? spawn('taskkill', ['/pid', String(ch.pid), '/t', '/f'], { windowsHide: true }) : process.kill(-ch.pid, 'SIGKILL'); } catch (_) { try { ch.kill('SIGKILL'); } catch (_) { } } }, RUN_TIMEOUT);
+        ch.on('error', e => { clearTimeout(timer); res({ content: [{ type: 'text', text: 'Could not run it: ' + e.message }], isError: true }); });
+        ch.on('close', code => { clearTimeout(timer); const s = ((Date.now() - t0) / 1000).toFixed(1);
+          res({ content: [{ type: 'text', text: `Ran in ${cwd}: ${cmd}\n${timedOut ? `Stopped after ${Math.round(RUN_TIMEOUT / 1000)} seconds (took too long).` : `Finished in ${s} s, exit code ${code}${code === 0 ? ' (worked)' : ' (something went wrong)'}`}.\n\nOutput${cut ? ' (first 20 KB)' : ''}:\n${out.slice(0, MAX_OUT).trim() || '(no output)'}` }], isError: timedOut || code !== 0 }); });
+      });
+    } },
 };
 function screenshot() {
   if (process.env.OMEGA_FAKE_SCREENSHOT) return Promise.resolve(fs.readFileSync(process.env.OMEGA_FAKE_SCREENSHOT));
@@ -104,11 +149,12 @@ function screenshot() {
 // ---------- the MCP server (same protocol OMEGA's connectors use) ----------
 async function handle(msg) {
   const { method, params = {} } = msg;
-  if (method === 'initialize') return { protocolVersion: params.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'omega-bridge', version: VERSION }, instructions: 'OMEGA Bridge on Kevin\'s PC. Read-only. Every tool call needs a one-time approval from omega/approve.' };
+  if (method === 'initialize') return { protocolVersion: params.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'omega-bridge', version: VERSION }, instructions: 'OMEGA Bridge on Kevin\'s PC. Every tool call needs a one-time approval from omega/approve; write_file and run_command also need confirmed:true (Kevin tapped "Are you sure?").' };
   if (method === 'ping') return {};
-  if (method === 'tools/list') return { tools: Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.description, inputSchema: t.schema, annotations: { readOnlyHint: true } })) };
+  if (method === 'tools/list') return { tools: Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.description, inputSchema: t.schema, annotations: t.risky ? { readOnlyHint: false, destructiveHint: true } : { readOnlyHint: true } })) };
   if (method === 'omega/approve') { // OMEGA calls this only after you tap Allow. The approval works once, for this exact tool + details, for 60 seconds.
     if (!TOOLS[params.name]) throw rpcErr(-32602, 'No such tool: ' + params.name);
+    if (TOOLS[params.name].risky && params.confirmed !== true) { log(`REFUSED (no "Are you sure?" yes): ${params.name} ${stable(params.arguments || {}).slice(0, 200)}`); throw rpcErr(-32003, 'This changes things on the PC, so Kevin must also tap "Are you sure?" on the phone.'); }
     const nonce = crypto.randomBytes(18).toString('base64url'); approvals.set(nonce, { name: params.name, hash: hashArgs(params.name, params.arguments), exp: Date.now() + 60000 });
     log(`APPROVED by you on the phone: ${params.name} ${stable(params.arguments || {}).slice(0, 200)}`); return { approval: nonce, expiresIn: 60 };
   }
