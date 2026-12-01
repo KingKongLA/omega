@@ -9,7 +9,7 @@ const p = require('puppeteer-core');
   const sse = t => 'data: ' + JSON.stringify({ model: 'm', choices: [{ delta: { content: t }, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n';
   const H = { 'access-control-allow-origin': '*' };
   const answers = [], geo = [], stations = [], preds = [];
-  const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const ymd = d => d.toLocaleString('sv-SE', { timeZone: 'America/Los_Angeles' }).slice(0, 10); // the beach's own day (LA), not this computer's
   const D0 = ymd(new Date()), D1 = ymd(new Date(Date.now() + 864e5)), D2 = ymd(new Date(Date.now() + 2 * 864e5));
   const PLACES = { 'santa monica': { name: 'Santa Monica', latitude: 34.0195, longitude: -118.4912, admin1: 'California', country_code: 'US', population: 9e4, timezone: 'America/Los_Angeles' }, denver: { name: 'Denver', latitude: 39.74, longitude: -104.99, admin1: 'Colorado', country_code: 'US', population: 7e5, timezone: 'America/Denver' }, 'los angeles': { name: 'Los Angeles', latitude: 34.05, longitude: -118.24, admin1: 'California', country_code: 'US', population: 3.9e6, timezone: 'America/Los_Angeles' } };
   await pg.setRequestInterception(true);

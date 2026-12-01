@@ -5,11 +5,13 @@
 - Everything stays free ($0), works on his iPhone (Safari), and no keys ever go in this repo.
 - **Look and feel like ChatGPT / Apple, not "AI-made".** Apple system font, neutral greys, iOS blue, iOS bottom sheets, no emoji in status lines. Clean and plain: no emoji on buttons (simple line icons), no big logo tiles or heavy cards, quiet colors, one accent used sparingly. Every new screen must match this.
 
-## Dec 1, 2026, 3:15 AM (LA) – 3.24.0
+## Dec 1, 2026, 3:15 AM (LA) – 3.24.0 / 3.24.1
 - OMEGA Bridge 0.2 (step 4 of "OMEGA uses your PC"): OMEGA can now **save files** and **run commands or programs** on your PC ("save this shopping list as list.txt on my PC", "run node app.js on my PC"). Every time it asks **Allow once**, then **"Are you sure?"**. There is no "Always allow" for these, and your PC itself refuses without that second yes.
 - The card shows exactly what you are saying yes to: the file name and its first lines, or the exact command and folder. If OMEGA replaces a file you already had, the old one is backed up first and OMEGA tells you what changed (+ added / - removed lines). Commands only run inside your allowed folders, stop after 60 seconds, and the bridge never runs PC-wrecking ones (format, shutdown, wiping a drive...).
 - New free plug-in, already on: 🌊 **Tides** ("when is high tide in Santa Monica", "tides tomorrow in Huntington Beach"): high and low tide times and heights for today and the next 2 days at the closest official NOAA station. Honest when you're far from the ocean.
 - Faster: OMEGA now remembers places you ask about (on your phone, 30 days). Looking up a city took about 0.6–1 s every time (weather, surf, tides, alerts...); now only the first time. Test: weather answer 815 ms → 308 ms, place lookups 1 → 0.
+- 3.24.1 (found on the live site): "today", "tomorrow" and "next high tide" now use the beach's own time zone (an East Coast beach asked from LA is 3 hours ahead).
+- Found while testing live: the free cloud brain (Pollinations "Classic") sometimes answers "at its limit right now, retry after 10 s" and then takes 35 s to say it again. The tide card shows right away anyway; the written answer waits. OMEGA's own switchboard (omega-brain.vercel.app) is gone (404), so it can't help. Next run: look for a second free no-key brain to ask when Classic is at its limit.
 - Tests: new bridge2.js (35 checks, runs the real bridge and tries to break it) and tides.js; bridge.js updated for the 2 new PC tools. All 29 tests pass, 0 failures.
 
 ## Dec 1, 2026, 12:45 AM (LA) – 3.23.0

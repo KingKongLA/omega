@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.24.0';
+const VERSION = '3.24.1';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -962,15 +962,16 @@ const PLUGINS = [
       const km = (a, b, c, d2) => { const r = Math.PI / 180, x = (d2 - b) * r * Math.cos((a + c) / 2 * r), y = (c - a) * r; return Math.sqrt(x * x + y * y) * 6371; };
       let best = null, bd = 1e9; for (const s2 of S.list) { const k = km(p.latitude, p.longitude, s2[2], s2[3]); if (k < bd) { bd = k; best = s2; } }
       if (!best || bd > 80) { const card = `🌊 I couldn't find a tide station near ${name}. Tide times here come from NOAA, which covers US coasts (and a few US islands).`; return { label: 'Tides', text: 'TIDES: ' + card, plain: card, sources: [] }; }
-      const ymd = d => d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
-      const day0 = new Date(); if (/\btomorrow\b/i.test(t)) day0.setDate(day0.getDate() + 1);
-      const d = await fetchT(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&station=${best[0]}&begin_date=${ymd(day0)}&range=72&datum=MLLW&time_zone=lst_ldt&units=english&interval=hilo&format=json&application=omega`);
+      // "today", "tomorrow" and "next" in the beach's own time zone (an East Coast beach asked from LA is 3 hours ahead)
+      let nowL = ''; try { nowL = new Date().toLocaleString('sv-SE', { timeZone: p.timezone || undefined }).replace(' ', 'T').slice(0, 16); } catch (e) { } if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(nowL)) { const n = new Date(); nowL = new Date(n - n.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); }
+      const addDay = (dd, k) => new Date(Date.parse(dd + 'T12:00:00Z') + k * 864e5).toISOString().slice(0, 10);
+      const today = nowL.slice(0, 10), tom = addDay(today, 1), start = /\btomorrow\b/i.test(t) ? tom : today;
+      const d = await fetchT(`https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&station=${best[0]}&begin_date=${start.replace(/-/g, '')}&range=72&datum=MLLW&time_zone=lst_ldt&units=english&interval=hilo&format=json&application=omega`);
       const P = (d && d.predictions) || []; if (!P.length) throw new Error((d && d.error && d.error.message) || 'no tide data');
       const byDay = {}; for (const x of P) { const [dd, hm] = x.t.split(' '); (byDay[dd] = byDay[dd] || []).push(`${x.type === 'H' ? 'High' : 'Low'} ${new Date('2000-01-01T' + hm + ':00').toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} (${(+x.v).toFixed(1)} ft)`); }
-      const today = ymd(new Date()).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3'), tom = ymd(new Date(Date.now() + 864e5)).replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3');
-      const lbl = dd => dd === today ? 'Today' : dd === tom ? 'Tomorrow' : new Date(dd + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' });
-      const next = P.find(x => new Date(x.t.replace(' ', 'T')) > new Date());
-      const card = `🌊 Tides at ${best[1]}${bd > 3 ? ` (closest station, ${Math.round(bd * 0.621)} mi from ${p.name})` : ''}:\n` + Object.keys(byDay).slice(0, 3).map(dd => `${lbl(dd)}: ${byDay[dd].join(' · ')}`).join('\n') + (next && byDay[today] ? `\nNext: ${next.type === 'H' ? 'high' : 'low'} tide at ${new Date(next.t.replace(' ', 'T')).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.` : '') + '\nHeights are above the average low-water line. Times are local.';
+      const lbl = dd => dd === today ? 'Today' : dd === tom ? 'Tomorrow' : new Date(dd + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+      const next = P.find(x => x.t.replace(' ', 'T') > nowL);
+      const card = `🌊 Tides at ${best[1]}${bd > 3 ? ` (closest station, ${Math.round(bd * 0.621)} mi from ${p.name})` : ''}:\n` + Object.keys(byDay).slice(0, 3).map(dd => `${lbl(dd)}: ${byDay[dd].join(' · ')}`).join('\n') + (next && byDay[today] ? `\nNext: ${next.type === 'H' ? 'high' : 'low'} tide at ${new Date('2000-01-01T' + next.t.slice(11) + ':00').toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.` : '') + '\nHeights are above the average low-water line. Times are local.';
       return { label: 'Tides', text: 'TIDE TIMES (official NOAA predictions, local time, heights in feet; Kevin asked about ' + name + '):\n' + card, plain: card, sources: [{ title: 'NOAA Tides & Currents: ' + best[1], url: 'https://tidesandcurrents.noaa.gov/noaatidepredictions.html?id=' + best[0] }] }; } },
   { id: 'alerts', icon: '⚠️', name: 'Weather alerts', desc: 'Official warnings, watches and advisories (storms, floods, wind, heat, fire) for any US city, from the National Weather Service', when: /\b(weather (alerts?|warnings?|advisor(y|ies)|watch(es)?)|(storm|flood|flash flood|fire|wind|heat|excessive heat|freeze|frost|winter storm|winter weather|tornado|hurricane|tropical storm|tsunami|red flag|high surf|blizzard|dense fog|severe thunderstorm|severe weather|rip current|air quality) (warnings?|watch(es)?|advisor(y|ies)|alerts?)|any (weather )?(warnings?|alerts?|advisor(y|ies))( for| in| near| today| right now|\?|$)|is there an? (storm|flood|tornado|hurricane|tsunami|fire) (warning|watch|coming)|national weather service|\bnws\b)/i,
     run: async t => { const place = placeFrom(t), p = await geocode(place), name = p.name + (p.admin1 ? ', ' + p.admin1 : '');
