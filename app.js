@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.24.1';
+const VERSION = '3.24.2';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -2774,6 +2774,7 @@ async function send(opts = {}) {
     };
     // optional cloud brain (free OpenRouter models): much smarter when online; the phone brain takes over if it fails
     if (cloudOn()) {
+      const tAsk = Date.now();
       try { await answerInCloud(text, live, att, ui, turn); return; }
       catch (e) {
         if (stopFlag) { turn.text = turn.text || '(stopped)'; render(ui.ans, turn.text); return; }
@@ -2782,6 +2783,7 @@ async function send(opts = {}) {
           // keep trying by itself (Kevin never wants to ask twice); each try sends a bit less so a "too big" request fits
           let lastE = e;
           for (let i = 1; i <= 3 && !stopFlag; i++) {
+            if (turn.live && i > 1 && Date.now() - tAsk > 15000) break; // the real info is already on screen as a clean card: don't keep Kevin waiting minutes for the busy cloud (live: 137 s before)
             ui.work.hidden = false; ui.wt.textContent = `☁️ The free cloud brain is busy. Still trying for you (${i}/3)…`;
             await sleep(retryDelay(lastE, 4000 * i)); cloudCoolUntil = 0; // the cloud said how long to wait: wait exactly that, not a fixed 4-12 s
             if (stopFlag) break;

@@ -8,7 +8,7 @@ const p = require('puppeteer-core');
   await pg.emulate({ viewport: { width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1' });
   const sse = t => 'data: ' + JSON.stringify({ model: 'm', choices: [{ delta: { content: t }, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n';
   const H = { 'access-control-allow-origin': '*' };
-  const answers = [], geo = [], stations = [], preds = [];
+  const answers = [], geo = [], stations = [], preds = []; let busy503 = false, busyCalls = 0;
   const ymd = d => d.toLocaleString('sv-SE', { timeZone: 'America/Los_Angeles' }).slice(0, 10); // the beach's own day (LA), not this computer's
   const D0 = ymd(new Date()), D1 = ymd(new Date(Date.now() + 864e5)), D2 = ymd(new Date(Date.now() + 2 * 864e5));
   const PLACES = { 'santa monica': { name: 'Santa Monica', latitude: 34.0195, longitude: -118.4912, admin1: 'California', country_code: 'US', population: 9e4, timezone: 'America/Los_Angeles' }, denver: { name: 'Denver', latitude: 39.74, longitude: -104.99, admin1: 'Colorado', country_code: 'US', population: 7e5, timezone: 'America/Denver' }, 'los angeles': { name: 'Los Angeles', latitude: 34.05, longitude: -118.24, admin1: 'California', country_code: 'US', population: 3.9e6, timezone: 'America/Los_Angeles' } };
@@ -22,6 +22,7 @@ const p = require('puppeteer-core');
     if (/pollinations/.test(u) && r.method() === 'POST') { const body = JSON.parse(r.postData() || '{}'); const sys = body.messages[0].content || ''; const last = body.messages[body.messages.length - 1].content;
       if (/decide which of the user's tools|OMEGA's agent planner/.test(sys)) return r.respond({ status: 200, contentType: 'text/event-stream', headers: H, body: sse('{"calls":[]}') });
       if (/long-term memory|standalone web search/.test(sys)) return r.respond({ status: 200, contentType: 'text/event-stream', headers: H, body: sse('{"add":[]}') });
+      if (busy503) { busyCalls++; await new Promise(res => setTimeout(res, 8000)); /* live: the busy cloud took 7-35 s just to say no */ return r.respond({ status: 503, contentType: 'application/json', headers: H, body: JSON.stringify({ status: 503, success: false, error: { code: 'SERVICE_UNAVAILABLE', message: 'The Classic API is at its limit right now. Retry after 10s, or get full access with a Pollinations API key' } }) }); }
       answers.push(typeof last === 'string' ? last : JSON.stringify(last)); return r.respond({ status: 200, contentType: 'text/event-stream', headers: H, body: sse('final answer') }); }
     if (/^https:\/\//.test(u) && !/localhost/.test(u)) return r.respond({ status: 404, headers: H, body: '' });
     r.continue(); });
@@ -58,6 +59,12 @@ const p = require('puppeteer-core');
   check('…and the remembered one answers faster', warm < cold - 400, [cold, warm]);
   const remembered = await pg.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('omega.geo') || '{}')));
   check('remembered places are kept on the phone', remembered.includes('los angeles'), remembered);
+  // 2b. the free cloud is "at its limit" (503) but the tide card is already on screen: finish with the card, don't wait minutes
+  busy503 = true; t0 = Date.now(); await type('high tide in santa monica'); const busyMs = await waitIdle(t0); busy503 = false;
+  const ansBusy = await pg.evaluate(() => [...document.querySelectorAll('.bot .ans')].pop().textContent); L = await live();
+  check('busy cloud + card on screen: shows the card and says so (never "try again")', /Tides at Santa Monica/.test(L) && /live info is in the card above/.test(ansBusy) && !/try again/i.test(ansBusy), ansBusy);
+  check('…and finishes in under 35 s (was 60 s here, 137 s live)', busyMs < 35000, busyMs);
+  console.log('TIMING busy cloud with the card on screen: done in', busyMs, 'ms,', busyCalls, 'cloud tries (before: 4 tries, 60 s)');
   // 3. "what can you do" lists tides and the PC can save and run
   await type('what can you do'); await waitIdle();
   const wc = await pg.evaluate(() => [...document.querySelectorAll('.bot .ans')].pop().textContent);
