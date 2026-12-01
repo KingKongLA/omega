@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.21.0';
+const VERSION = '3.21.1';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -1189,7 +1189,7 @@ function decideTools(text) {
   const t = text.toLowerCase(), tools = [];
   let url = siteURL(text);
   if (!url && chat && chat.lastPage && PAGE_FOLLOW.test(text)) url = chat.lastPage; // follow-up about the page we just read
-  if (url && toolOn('read')) { const h = hostOf(url) || 'the page'; if (PIC_ASK.test(text)) tools.push(['pics', () => toolLookPics(url), `🖼 Looking at the pictures on ${h}`]); else tools.push(['read', () => toolRead(url), `📖 Reading ${h}`]); }
+  if (url && toolOn('read')) { const h = hostOf(url) || 'the page'; if (PIC_ASK.test(text)) tools.push(['pics', () => toolLookPics(url), `🖼 Looking at the pictures on ${h}`]); else tools.push(['read', () => toolRead(url).then(v => ({ ...v, text: v.text + `\n\n(You opened ${h} just now for the user: you CAN read websites. Tell them what is on the page right now, the main headlines or sections first, in a short list, and answer anything they asked about it. Never say you can't open or browse websites.)` })), `📖 Reading ${h}`]); }
   if (/^(please\s+)?(do (some )?)?(deep\s+)?(research|deep dive)\b/.test(t) && t.split(/\s+/).length >= 2) return [['research', () => toolResearch(text)]];
   if (isClockQuestion(t)) tools.push(['time', () => toolTime(text)]);
   if (/\b(weather|temperature|forecast|rain(ing|y)?|snow(ing|y)?|humid|humidity|how hot|how cold|degrees outside|sunny|cloudy|windy|thunderstorms?|umbrella|jacket)\b/.test(t) && !/\b(song|album|lyrics|movie|film|band|rapper|track)\b/.test(t) || /\b(outside|outdoors?|beach|park|hike|bbq|barbecue|pour concrete|roofing|paint the)\b/.test(t) && /\b(today|tomorrow|tonight|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday|this week)\b/.test(t)) tools.push(['weather', () => toolWeather(text)]);

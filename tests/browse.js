@@ -45,6 +45,7 @@ const a1=answers[answers.length-1]||'';
 check('the brain gets the page text',/PAGE CONTENT of https:\/\/example\.com/.test(a1)&&/Falcon rocket launched at dawn/.test(a1),a1);
 check('the brain gets the pictures with captions (logos and icons left out)',/PICTURES ON THE PAGE \(5/.test(a1)&&/A red rocket on the launch pad/.test(a1)&&/Astronauts waving/.test(a1)&&!/Site logo/.test(a1.split('PICTURES ON THE PAGE')[1]||'x'),a1);
 check('inline picture code becomes a short note',/\[picture: A red rocket on the launch pad\]/.test(a1)&&!/!\[Image/.test(a1),a1);
+check('the brain is told it really opened the site (no "I can\'t open websites")',/you CAN read websites/.test(a1)&&/main headlines or sections/.test(a1),a1);
 check('step says which site it reads',/Reading example\.com/.test(await steps()),await steps());
 await new Promise(r=>setTimeout(r,600));
 let th=await thumbs();

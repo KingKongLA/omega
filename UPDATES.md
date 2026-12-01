@@ -5,14 +5,15 @@
 - Everything stays free ($0), works on his iPhone (Safari), and no keys ever go in this repo.
 - **Look and feel like ChatGPT / Apple, not "AI-made".** Apple system font, neutral greys, iOS blue, iOS bottom sheets, no emoji in status lines. Clean and plain: no emoji on buttons (simple line icons), no big logo tiles or heavy cards, quiet colors, one accent used sparingly. Every new screen must match this.
 
-## Nov 30, 2026, 6:40 PM (LA) – 3.21.0
+## Nov 30, 2026, 6:40 PM (LA) – 3.21.0 / 3.21.1
 - New: **Browse**. Say "go to espn.com" (or "what's on theverge.com", or paste any link). OMEGA reads the page for you, no "agent:" needed, and shows up to 4 of the page's pictures as small thumbnails under the answer. Tap one to open it.
 - Ask about the pictures: "what's in the pictures on that page?" If you saved a key that can see (Gemini, ChatGPT, Pollinations), it really looks at them. Without one, OMEGA uses the captions the website gave them and says so honestly.
 - The agent got a new "look at the pictures" tool. It asks first (Allow once / Always allow / Deny), like reading a page.
 - New free plug-in, already on: 🥫 **Food labels** ("how much sugar in a Monster", "are Doritos bad for you") → calories, sugar, protein, salt, caffeine, Nutri-Score A–E and allergens from Open Food Facts.
 - Faster: OMEGA keeps a page it read for 10 minutes, so follow-ups about it don't download it again (test: 1.6 s → 0.3 s). Thumbnails are small copies: the 4 NASA pictures I tried were 771 KB full size, 47 KB as thumbnails (16× less data on your phone).
 - Safer: if the reader ever refuses the picture list, OMEGA still reads the page the plain way.
-- Tests: new browse.js (26 checks); agent.js updated for the picture list. All 23 tests pass, 0 failures.
+- 3.21.1 (found on the live site): after "go to nasa.gov" the brain said "I can't open websites". Now it's told it just opened the page and lists what's on it.
+- Tests: new browse.js (27 checks); agent.js updated for the picture list. All 23 tests pass, 0 failures.
 
 ## Nov 30, 2026, 3:40 PM (LA) – 3.20.0
 - Code mode works more like Claude Code. When you ask to change an app you already made ("make the button blue"), OMEGA now changes only those lines instead of writing the whole app again.
