@@ -7,7 +7,7 @@ cd tests && npm install
 cd .. && python3 -m http.server 8766 &      # serve the site from the repo root
 cd tests
 node site_test.js http://localhost:8766/index.html   # main test: must say FAILS: 0
-for t in route ui ui2 xss st3 vunit team mem follow keys3 conn2 plugtest travel shopevents sportsplug cloud stop2 wolfram agent look codeedit browse bridge bridge2 lotsurf quick alertscoin tides selffix backup browserctl fortnite; do node $t.js http://localhost:8766/index.html; done
+for t in route ui ui2 xss st3 vunit team mem follow keys3 conn2 plugtest travel shopevents sportsplug cloud stop2 wolfram agent look codeedit browse bridge bridge2 lotsurf quick alertscoin tides selffix backup browserctl fortnite appsafety; do node $t.js http://localhost:8766/index.html; done
 ```
 
 - `bridge.js` starts the real OMEGA Bridge (bridge/omega-bridge.js) in a temp folder, attacks it (wrong secret, other sites, no or reused approvals, paths outside the allowed folders) and then pairs OMEGA with it. It needs no internet.
@@ -15,6 +15,7 @@ for t in route ui ui2 xss st3 vunit team mem follow keys3 conn2 plugtest travel 
 - `backup.js` (3.25.0) checks the free backup brains (ch.at, LLM7) answer right away when the free cloud is busy (never for long Code mode apps), and the GTA 6 Guide and OutfitMaker connectors (straight to the right tool). All mocked.
 - `selffix.js` (3.25.0) checks that Code mode fixes bugs it finds with a small fix (only the broken lines), tests again and fixes a second bug, and falls back to the whole file.
 - `browserctl.js` (3.26.0) runs the real bridge with a real headless browser (Playwright, already on this test computer) on a tiny test website: clicking and typing need Allow once AND "Are you sure?", it never opens the bridge itself, home-network or file: addresses (also after a redirect), never types passwords or card numbers, and Stop everything closes it. Then OMEGA's cards for opening and typing.
+- `appsafety.js` (3.26.2) checks that every app Code mode makes gets the safety + legal check (secret keys taken out, Google Fonts and trackers removed, hard-coded or saved passwords, card forms, sign-up with no age box or privacy note, subscriptions with no renewal terms, websites with no description/h1 are sent to the fix loop) and that a normal game gets no false alarms.
 - `fortnite.js` (3.26.0) checks the Fortnite plug-in (shop, "is X in the shop", news; mocked) and that the 1.3 MB shop is downloaded only once a day.
 - `tides.js` (3.24.0) checks the Tides plug-in (NOAA, mocked) and that places are remembered (no second place lookup).
 - Run them one at a time (ui.js and stop2.js share one Chrome profile).

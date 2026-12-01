@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.26.1';
+const VERSION = '3.26.2';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -1586,7 +1586,7 @@ function systemPrompt(codeMode, hasLive) {
     f ? `Facts about ${name} (when ${name} asks about "my ...", answer with "your ..."):\n${f}` : '',
     l ? `Feedback ${name} gave you before (follow it):\n${l}` : '',
     (store.get('promptVariant', '') === 'b' ? 'Answer common-knowledge questions directly. If you really do not know something, say so instead of making it up.' : 'If you do not know something, say so instead of making it up.'),
-    codeMode ? 'CODING MODE: write complete, working code in fenced code blocks with a language tag (```html, ```javascript, ```python). For a game, app, website or anything visual: reply with ONE short sentence, then ONE complete self-contained ```html file (all CSS and JavaScript inside it, no outside files or images). It is played on a phone: fill the screen, and make taps/touches work (touchstart) as well as clicks and keys. Keep it simple so it is finished and works. Do not explain the code after it, and do not tell the user to save it to a file or open it in a browser: OMEGA shows a Play button for it. For plain scripts, JavaScript runs in a worker (use console.log).' : '',
+    codeMode ? 'CODING MODE: write complete, working code in fenced code blocks with a language tag (```html, ```javascript, ```python). For a game, app, website or anything visual: reply with ONE short sentence, then ONE complete self-contained ```html file (all CSS and JavaScript inside it, no outside files or images). It is played on a phone: fill the screen, and make taps/touches work (touchstart) as well as clicks and keys. Keep it simple so it is finished and works. Safe and legal by default: never put API keys, tokens or passwords in the code (if it needs a key, add a small box where the user pastes it, saved only on their device), no Google Fonts (use system fonts), no trackers or analytics, never save passwords, no home-made credit card forms (link to a Stripe/PayPal checkout), a sign-up form gets an "I am 13 or older" checkbox and a one-line privacy note, and a subscription price shows how it renews and how to cancel right next to the button. Websites also get a <title>, a meta description, a viewport tag, one <h1> and clear headings. Do not explain the code after it, and do not tell the user to save it to a file or open it in a browser: OMEGA shows a Play button for it. For plain scripts, JavaScript runs in a worker (use console.log).' : '',
   ].filter(Boolean).join('\n\n');
 }
 // questions about yourself ("what business do I run?"): hand the brain the matching saved facts right next to the question
@@ -2038,7 +2038,7 @@ const lastHtml = t => { const all = [...String(t).matchAll(/```(html|htm)?\s*\n(
 async function fixBug(code, errText) {
   const sys = { role: 'system', content: systemPrompt(true, false) };
   if (code.length > 400 && settings.quickEdit !== false) {
-    const ask = `This app has a bug. When I ran it and tapped around, I got these errors:\n${errText}\n\nHere is the code:\n\n\`\`\`html\n${code}\n\`\`\`\n\nFind the cause and fix it. Do NOT write the whole file again. Reply with ONE short sentence saying what you fixed, then only the changes, each as a block exactly like this:\n<<<<<<< SEARCH\n(exact lines copied from the current code)\n=======\n(the fixed lines)\n>>>>>>> REPLACE\nThe SEARCH part must match the current code exactly, character for character, and be short. Make sure the whole app still works after the fix.`;
+    const ask = `This app has a problem. When I ran it and tapped around, and checked it for safety and the law, I got these:\n${errText}\n\nHere is the code:\n\n\`\`\`html\n${code}\n\`\`\`\n\nFind the cause and fix it. Do NOT write the whole file again. Reply with ONE short sentence saying what you fixed, then only the changes, each as a block exactly like this:\n<<<<<<< SEARCH\n(exact lines copied from the current code)\n=======\n(the fixed lines)\n>>>>>>> REPLACE\nThe SEARCH part must match the current code exactly, character for character, and be short. Make sure the whole app still works after the fix.`;
     if (window.OMEGA) window.OMEGA.lastFixPrompt = ask;
     try {
       const raw = thinkStrip(await cloudChat([sys, { role: 'user', content: ask }], { maxTokens: 2000, temperature: 0.2, onText: () => { } }) || '');
@@ -2046,16 +2046,55 @@ async function fixBug(code, errText) {
       if (r.n && !r.bad && r.code !== code && /<\/?(html|body|script|div|canvas)/i.test(r.code)) return { code: r.code, quick: true };
     } catch (e) { if (stopFlag) throw e; }
   }
-  const raw = await cloudChat([sys, { role: 'user', content: `This app has a bug. When I ran it and tapped around, I got these errors:\n${errText}\n\nHere is the code:\n\n\`\`\`html\n${code}\n\`\`\`\n\nFix the bug. Give back the WHOLE fixed file in one \`\`\`html block, then one short sentence about what you fixed.` }], { maxTokens: 6000, temperature: 0.2, onText: () => { } });
+  const raw = await cloudChat([sys, { role: 'user', content: `This app has a problem. When I ran it and tapped around, and checked it for safety and the law, I got these:\n${errText}\n\nHere is the code:\n\n\`\`\`html\n${code}\n\`\`\`\n\nFix it. Give back the WHOLE fixed file in one \`\`\`html block, then one short sentence about what you fixed.` }], { maxTokens: 6000, temperature: 0.2, onText: () => { } });
   const fx = lastHtml(thinkStrip(raw || ''));
   return fx ? { code: fx[2], quick: false } : null;
 }
+// 3.26.2: safety + legal check for every app OMEGA makes (Kevin's videos: keys anyone can read, open admin pages, trackers,
+// Google Fonts (GDPR fines), sign-ups with no age check, subscriptions with no renewal terms, websites Google can't read).
+// Easy ones are fixed right away without asking the AI (a key is NEVER left in, even if the AI fix fails); the rest go to the fix loop.
+const SECRET_RE = /\b(sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[abpr]-[A-Za-z0-9-]{20,}|[sr]k_live_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|hf_[A-Za-z0-9]{30,}|eyJ[A-Za-z0-9_-]{20,}\.eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,})\b/g;
+const TRACKER_RE = /<script\b[^>]*\bsrc=["'][^"']*(hotjar|fullstory|logrocket|clarity\.ms|mouseflow|smartlook|googletagmanager|google-analytics|posthog|mixpanel|segment\.(com|io)|heap(analytics)?\.|facebook\.net\/[^"']*fbevents|tiktok\.com\/i18n\/pixel)[^"']*["'][^>]*>\s*<\/script>/gi;
+function safetyFixEasy(code) { // returns { code, did: [plain words] }
+  const did = []; let c = code;
+  if (SECRET_RE.test(c)) { SECRET_RE.lastIndex = 0; c = c.replace(SECRET_RE, 'PASTE_YOUR_KEY_HERE'); did.push('took a secret key out of the code (anyone could read it)'); }
+  SECRET_RE.lastIndex = 0;
+  const gf = /<link\b[^>]*fonts\.(googleapis|gstatic)\.com[^>]*>\s*|@import\s+url\(\s*["']?https?:\/\/fonts\.googleapis\.com[^)]*\)\s*;?/gi;
+  if (gf.test(c)) { c = c.replace(gf, ''); did.push('removed Google Fonts (in Europe that can cost a fine per visitor); it uses the phone\'s own fonts'); }
+  if (TRACKER_RE.test(c)) { TRACKER_RE.lastIndex = 0; c = c.replace(TRACKER_RE, ''); did.push('removed a tracker that recorded visitors'); }
+  TRACKER_RE.lastIndex = 0;
+  if (/<html[\s>]/i.test(c) || /<head[\s>]/i.test(c)) {
+    if (!/<meta[^>]+name=["']?viewport/i.test(c)) { c = /<head[^>]*>/i.test(c) ? c.replace(/<head[^>]*>/i, m => m + '\n<meta name="viewport" content="width=device-width,initial-scale=1">') : c; did.push('added the phone screen setting (viewport)'); }
+    if (!/<title>[^<]*\S[^<]*<\/title>/i.test(c) && /<head[^>]*>/i.test(c)) { const h = (/<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(c) || [])[1]; c = c.replace(/<title>\s*<\/title>/i, '').replace(/<head[^>]*>/i, m => m + `\n<title>${esc(clip(String(h || 'My app').replace(/<[^>]+>/g, '').trim() || 'My app', 60))}</title>`); did.push('added a page title'); }
+  }
+  return { code: c, did };
+}
+function safetyIssues(code) { // what is still wrong after the easy fixes, as instructions the AI can act on
+  const c = String(code), low = c.toLowerCase(), I = [];
+  const signup = /type=["']?password/i.test(c) && /(sign ?up|create (an )?account|register)/i.test(c);
+  if (/(localStorage|sessionStorage)\.setItem\([^)]*pass(word|wd)?\b/i.test(c)) I.push('SAFETY: the app saves a password in the browser storage. Never store passwords; remove that.');
+  if (/\b(password|passwd|pass|passcode|pin|adminpass(word)?|admin_pass(word)?|secret)\s*(===?|!==?)\s*["'][^"']{2,}["']|["'][^"']{2,}["']\s*(===?|!==?)\s*(password|passwd|pass|passcode|pin)\b|prompt\([^)]*\)\s*(===?|!==?)\s*["'][^"']{2,}["']|(pw|pwd|pass|password|pin)\w*\.value\s*(===?|!==?)\s*["'][^"']{2,}["']/i.test(c)) I.push('SAFETY: a password is written inside the code (anyone can read it with View Source). Remove the hard-coded password check; for a personal app just leave the screen open, never fake a login.');
+  if (/<input[^>]*(cc-number|card.?number|cvv|cvc|cc-csc)/i.test(c)) I.push('SAFETY: the app has its own credit card form. Remove it and use a "Pay" button that links to a Stripe Payment Link or PayPal checkout instead.');
+  if (signup && !/\b(13|thirteen|18)\s*(\+|years|or older)|older than 1[38]|\bage\b|date of birth|birthday/i.test(c)) I.push('LEGAL: the sign-up form never asks for age (US COPPA fines for kids under 13). Add a required "I am 13 or older" checkbox.');
+  if ((signup || /type=["']?email/i.test(c)) && /<form|type=["']?submit|sign ?up|subscribe|join/i.test(c) && !/privacy/i.test(c)) I.push('LEGAL: the app asks for an email but has no privacy note. Add one short line under the form saying what the email is used for and that it is never sold.');
+  if (/\$\s?\d+(\.\d\d)?\s*(\/|per|a|every)\s*(mo|month|year|yr|week)/i.test(c) && /(subscribe|start (my |your )?(free )?trial|upgrade|buy|get pro)/i.test(c) && !/(renew|cancel)/i.test(c)) I.push('LEGAL: a subscription price has no renewal terms. Right next to the button add one line: it renews automatically every month (or year) at that price until cancelled, and how to cancel.');
+  const site = /<(nav|header|footer)\b/i.test(c) || (c.match(/<section\b/gi) || []).length >= 2;
+  if (site && !/<meta[^>]+name=["']?description/i.test(c)) I.push('WEBSITE: no meta description, so Google and AI search show nothing useful. Add <meta name="description"> with one clear sentence about the page.');
+  if (site && !/<h1[\s>]/i.test(c)) I.push('WEBSITE: no <h1> heading. Add one clear main heading that says what the page is.');
+  if (/<html(?![^>]*\blang=)/i.test(c) && site) I.push('WEBSITE: add lang="en" to the <html> tag.');
+  return I;
+}
 async function testAndFix(ui, turn) {
-  const m = lastHtml(turn.text); if (!m) return;
+  let m = lastHtml(turn.text); if (!m) return;
   const badge = (txt, cls) => { const b = document.createElement('div'); b.className = 'hint selftest ' + (cls || ''); b.textContent = txt; ui.ans.after(b); return b; };
-  ui.work.hidden = false; ui.wt.textContent = '🧪 Testing the app…'; step(ui, '🧪 Testing the app: opening it and tapping its buttons');
-  let r = await selfTest(m[2]);
-  if (!r.errs.length) { step(ui, '✅ It runs with no errors'); badge(r.timeout ? '🧪 Tested: it loads (OMEGA could not finish the tap test).' : '✅ OMEGA tested it: it opens and reacts to taps with no errors.'); ui.wt.textContent = 'Tested the app'; turn.tested = 'ok'; return; }
+  ui.work.hidden = false;
+  { const fz = safetyFixEasy(m[2]); // safety first: a secret key never stays in the app, even for a moment
+    if (fz.did.length) { turn.text = turn.text.replace(m[0], () => '```html\n' + fz.code + (fz.code.endsWith('\n') ? '' : '\n') + '```'); render(ui.ans, turn.text); fz.did.forEach(d => step(ui, '🔒 Safety: ' + d)); turn.safety = fz.did; m = lastHtml(turn.text); } }
+  const issues0 = safetyIssues(m[2]); step(ui, issues0.length ? `🔒 Safety check: ${issues0.length} thing${issues0.length > 1 ? 's' : ''} to fix` : '🔒 Safety check: no keys in the code, no trackers, nothing that breaks the rules');
+  ui.wt.textContent = '🧪 Testing the app…'; step(ui, '🧪 Testing the app: opening it and tapping its buttons');
+  let r = await selfTest(m[2]); r.errs = [...r.errs, ...issues0];
+  const safeNote = () => turn.safety && turn.safety.length ? ` 🔒 For safety OMEGA also ${turn.safety.join(', ')}.` : '';
+  if (!r.errs.length) { step(ui, '✅ It runs with no errors'); badge((r.timeout ? '🧪 Tested: it loads (OMEGA could not finish the tap test).' : '✅ OMEGA tested it: it opens and reacts to taps with no errors.') + safeNote()); ui.wt.textContent = 'Tested the app'; turn.tested = 'ok'; return; }
   if (cloudOn() && !stopFlag) {
     // like Claude Code: fix only the lines that cause the error, test again, and try once more if an error is left
     let code = m[2], errs = r.errs, changed = 0, rounds = 0, quickN = 0;
@@ -2063,9 +2102,9 @@ async function testAndFix(ui, turn) {
       ui.wt.textContent = round === 1 ? '🛠 Found a bug while testing. Fixing it…' : '🛠 One more bug left. Fixing it too…';
       step(ui, `🐞 Found a bug: ${clip(errs[0], 70)}`); step(ui, round === 1 ? '🛠 Fixing only the lines that cause it, then testing again' : '🛠 Fixing the bug that is left and testing again');
       let fx = null;
-      try { fx = await fixBug(code, errs.slice(0, 3).join('\n')); } catch (e) { if (stopFlag) break; }
+      try { fx = await fixBug(code, [...errs.filter(e => !/^(SAFETY|LEGAL|WEBSITE): /.test(e)).slice(0, 3), ...errs.filter(e => /^(SAFETY|LEGAL|WEBSITE): /.test(e)).slice(0, 8)].join('\n')); } catch (e) { if (stopFlag) break; }
       if (!fx || fx.code === code) break;
-      const r2 = await selfTest(fx.code);
+      fx.code = safetyFixEasy(fx.code).code; const r2 = await selfTest(fx.code); r2.errs = [...r2.errs, ...safetyIssues(fx.code)];
       if (r2.errs.length >= errs.length) break; // the fix didn't help: keep what we had
       const d = codeDiff(code, fx.code); changed += d.adds + d.dels; rounds = round; if (fx.quick) quickN++;
       step(ui, `✅ ${fx.quick ? `Small fix: changed ${d.adds + d.dels} line${d.adds + d.dels === 1 ? '' : 's'}` : 'Rewrote the file with the fix'}${r2.errs.length ? ', testing found one more' : ', tested again: no errors'}`);
@@ -2074,13 +2113,14 @@ async function testAndFix(ui, turn) {
     if (rounds) {
       turn.text = turn.text.replace(m[0], () => '```html\n' + code + (code.endsWith('\n') ? '' : '\n') + '```'); render(ui.ans, turn.text);
       const how = quickN === rounds ? ` (changed ${changed} line${changed === 1 ? '' : 's'})` : '';
-      badge(errs.length ? `🛠 OMEGA fixed some bugs it found${how}. One may be left: ${clip(errs[0], 120)}` : `✅ OMEGA found ${rounds > 1 ? 'bugs' : 'a bug'} while testing and fixed ${rounds > 1 ? 'them' : 'it'}${how}. It now runs with no errors.`);
+      const what = issues0.length && issues0.length === r.errs.length ? (rounds > 1 || issues0.length > 1 ? 'safety problems' : 'a safety problem') : rounds > 1 ? 'bugs' : 'a bug';
+      badge((errs.length ? `🛠 OMEGA fixed some problems it found${how}. One may be left: ${clip(errs[0].replace(/^(SAFETY|LEGAL|WEBSITE): /, ''), 120)}` : `✅ OMEGA found ${what} while testing and fixed ${/s$/.test(what) ? 'them' : 'it'}${how}. It now runs with no errors and passes the safety check.`) + safeNote());
       ui.wt.textContent = 'Tested and fixed the app'; turn.tested = errs.length ? 'partly' : 'fixed'; turn.fixRounds = rounds; return;
     }
   }
-  const b = badge(`⚠️ While testing, OMEGA saw an error: ${clip(r.errs[0], 140)} `, 'warn');
+  const sf = /^(SAFETY|LEGAL|WEBSITE): /.test(r.errs[0]); const b = badge(sf ? `🔒 Safety check: ${clip(r.errs[0].replace(/^(SAFETY|LEGAL|WEBSITE): /, ''), 160)} ` : `⚠️ While testing, OMEGA saw an error: ${clip(r.errs[0], 140)} `, 'warn');
   const fixBtn = document.createElement('button'); fixBtn.className = 'btn'; fixBtn.textContent = '🛠 Fix it'; b.appendChild(fixBtn);
-  fixBtn.onclick = () => { if (busy) return; $('#codeChip').setAttribute('aria-pressed', 'true'); inp.value = `Fix this error in the app: ${clip(r.errs[0], 200)}`; grow(); send(); };
+  fixBtn.onclick = () => { if (busy) return; $('#codeChip').setAttribute('aria-pressed', 'true'); inp.value = `Fix this ${sf ? 'safety problem' : 'error'} in the app: ${clip(r.errs[0].replace(/^(SAFETY|LEGAL|WEBSITE): /, ''), 200)}`; grow(); send(); };
   ui.wt.textContent = 'Tested the app: found an error'; turn.tested = 'error';
 }
 

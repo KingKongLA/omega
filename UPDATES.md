@@ -5,6 +5,17 @@
 - Everything stays free ($0), works on his iPhone (Safari), and no keys ever go in this repo.
 - **Look and feel like ChatGPT / Apple, not "AI-made".** Apple system font, neutral greys, iOS blue, iOS bottom sheets, no emoji in status lines. Clean and plain: no emoji on buttons (simple line icons), no big logo tiles or heavy cards, quiet colors, one accent used sparingly. Every new screen must match this.
 
+## Dec 1, 2026, 10:45 AM (LA) – 3.26.2 (Kevin's 3 videos: "make sure none of that happens")
+- Every app or website Code mode makes now gets a **safety + legal check**, then OMEGA fixes what it finds by itself (same loop as bugs):
+  - A secret key written in the code (OpenAI, Groq, Gemini, GitHub, Stripe...) is taken out right away, never shown, never sent anywhere. The app gets a "paste your key" box instead.
+  - Google Fonts (fines in Europe) and visitor trackers / session recorders are removed.
+  - Passwords written in the code or saved in the browser, home-made credit card forms: fixed (card forms become a Stripe/PayPal link).
+  - Sign-up forms get an "I am 13 or older" box and a privacy line; subscription prices get "renews every month until you cancel" next to the button.
+  - Websites get a title, description, phone screen setting and a main heading, so Google and AI search can read them.
+- The AI is also told these rules before it writes the app. A normal game gets no false alarms and is not changed.
+- Checked OMEGA itself too: no keys in the code, no trackers, no Google Fonts, the PC bridge already needs its secret + your OK and locks after wrong tries.
+- Tests: new appsafety.js (13 checks). All 34 tests pass, 0 failures.
+
 ## Dec 1, 2026, 9:40 AM (LA) – 3.26.0 / 3.26.1 (OMEGA Bridge 0.3)
 - OMEGA Bridge 0.3 (step 5 of "OMEGA uses your PC"): OMEGA can now **use a real browser window on your PC**. Ask "open youtube.com in my browser on my PC and search lofi". OMEGA opens the page, reads it, sends you a picture of it, and can click and type for you.
 - Opening a page asks **Allow once** (or Always allow). Clicking and typing ask **Allow once** and **"Are you sure?"** every time, and the card shows exactly what will be clicked or typed and on which page. Your PC refuses clicks and typing without that second yes.
@@ -14,7 +25,7 @@
 - Faster: when you ask the agent about a website ("agent: what's the top story on nasa.gov", "open espn.com in my browser on my PC"), OMEGA now does the first step (read or open that site) right away instead of first asking the AI what to do. The real free cloud took 5.4 s for that planning call; the first card now shows in about 0.01 s, and there is one AI call less per task (2 → 1 for a simple read).
 - 3.26.1 (found on the live site): "is Peely in the shop" described Peely Whip (a back bling) instead of the Peely outfit. Now OMEGA looks for the exact name first.
 - Faster: the Fortnite shop is big (1.3 MB), so OMEGA keeps it until it changes (once a day, 4 PM LA time). 2nd shop question: 1 download → 0.
-- Tests: new browserctl.js (37 checks, a real headless browser + the real bridge, tries to break it) and fortnite.js (13 checks); agent.js has 3 new checks; bridge.js now tests the core tools without the browser add-on. All 34 tests pass, 0 failures.
+- Tests: new browserctl.js (37 checks, a real headless browser + the real bridge, tries to break it) and fortnite.js (13 checks); agent.js has 3 new checks; bridge.js now tests the core tools without the browser add-on. All 33 tests pass, 0 failures.
 
 ## Dec 1, 2026, 7:30 AM (LA) – 3.25.0 / 3.25.1
 - Faster when the free cloud brain is busy: OMEGA now has 2 free backup brains (ch.at, then LLM7), no key, no account. When the main free brain says "at my limit, retry after 31 s", a backup answers right away instead. Test (busy cloud mocked): answer 20.6 s → 0.25 s. While the main brain cools down, the next questions go straight to the backup. Backups are only used for normal answers (they cut long answers short), never for long Code mode apps, and if a backup stops early on a long answer OMEGA asks it for the rest.
@@ -142,6 +153,8 @@ Goal: OMEGA can use Kevin's PC, run code, browse and look at pages, always askin
 - Speed note (3.21.1 live check): a second question asked within ~5 s of the first waited ~40 s on the free cloud. 3.22.0: OMEGA now waits exactly as long as the cloud says on a 429 (Retry-After header, retryAfterSeconds in the JSON, or "try again in N s" text) instead of a fixed 4-12 s + 45 s cool-down. Could not reproduce a real Pollinations 429 from the sandbox (8 parallel and back-to-back calls all answered in <1 s), so the real 429 body format is unconfirmed; check on the live site.
 - 3.23.0 note: this run did the writing style (C) + speed (warm-up) + plug-ins; step 4 is still next.
 - 3.25.0 note: this run did Code mode (D: small self-fixes, 2 rounds) + speed (free backup brains ch.at / LLM7, direct connector routing) + GTA 6 Guide / OutfitMaker connectors. Step 5 (browser control) is still next. Code mode next: a short plan before big apps, multi-file projects.
+- Code mode track 3.26.2: safety + legal check (safetyFixEasy / safetyIssues before testAndFix's fix loop). Next: a Supabase/Firebase-style app would need RLS + server-side keys; OMEGA apps are single files, so the check stays client-side.
+- Quality note (3.26.1 live): "agent: top story on nasa.gov" read the page but the answer said it couldn't find it: Jina's text for nasa.gov is mostly menu links in the first 4.5 KB. Next: skip link-list menus in toolRead before clipping.
 - 3.26.0 note: this run did E step 5 (browser control) + Fortnite plug-in + agent first step without a planner call. Next run: C (writing like Claude) or D (Code mode: short plan before big apps, multi-file projects) are due.
 Every step gets mocked tests (fake bridge server) before it ships. Never auto-approve anything.
 
