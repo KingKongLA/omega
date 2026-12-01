@@ -77,6 +77,7 @@ Goal: OMEGA can use Kevin's PC, run code, browse and look at pages, always askin
 - [ ] 4. Run code + write files, with permission cards and double confirm.
 - [ ] 5. Browser control (Playwright): open, click, type.
 - Code mode track (3.19.0): quick edits (only changed lines), Edited vN +/− with Show changes and Undo, Download. Next for Code mode: a short plan before big apps, multi-file projects, and running the app's own tests after each edit.
+- Speed note for next run (found 3.21.1 live check): a second question asked within ~5 s of the first waits ~40 s on the free cloud (its rate limit; maybe the background memory call takes the slot). Asked 25 s later it answers in 0.7 s. Look at skipping/delaying the background memory call or another free provider for back-to-back questions.
 Every step gets mocked tests (fake bridge server) before it ships. Never auto-approve anything.
 
 ## Nov 30, 2026, 5:45 AM (LA) – 3.14.0
