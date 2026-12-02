@@ -10,7 +10,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto'), { spawn, execFile } = require('child_process'), readline = require('readline');
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const PORT = +process.env.OMEGA_BRIDGE_PORT || 8765;
 const HOME = process.env.OMEGA_BRIDGE_HOME || path.join(os.homedir(), '.omega-bridge');
 const ORIGINS = ['https://kingkongla.github.io', ...(process.env.OMEGA_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)];
@@ -193,11 +193,14 @@ async function pageSnapshot(p, note) {
         while ((x = w.nextNode()) && len < 4200) { const el = x.parentElement; if (!el || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(el.tagName) || !x.textContent.trim()) continue; const r = el.getBoundingClientRect(); if (r.bottom < 0 || !vis(el)) continue; parts.push(x.textContent.trim()); len += x.textContent.length; }
         text = parts.join('\n');
       }
-      return { title: document.title || '', items, text: text.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 4000), where: scrolled ? Math.round(100 * (window.scrollY + innerHeight) / Math.max(1, document.documentElement.scrollHeight)) : 0 };
+      // 0.5: a sign-in page (a sign-in title/address + a password or one-time-code box): OMEGA never types those, so Kevin takes over
+      const h1 = document.querySelector('h1,h2'), signPage = /(log|sign)[ _-]?(in|on)\b|login|signin|\bauth|verif|password|passcode|2fa|two.?(step|factor)|one.?time/i.test(location.pathname + ' ' + location.search + ' ' + document.title + ' ' + (h1 ? h1.innerText : ''));
+      const login = signPage && [...document.querySelectorAll('input')].some(e => vis(e) && !e.disabled && (e.type === 'password' || /one-time-code/i.test(e.autocomplete || '') || /\b(otp|2fa|mfa|verification.?code|passcode)\b/i.test((e.name || '') + ' ' + (e.id || '') + ' ' + (e.getAttribute('aria-label') || '') + ' ' + (e.placeholder || ''))));
+      return { login, title: document.title || '', items, text: text.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 4000), where: scrolled ? Math.round(100 * (window.scrollY + innerHeight) / Math.max(1, document.documentElement.scrollHeight)) : 0 };
     });
   } catch (_) { }
   let shot = null; try { shot = await p.screenshot({ type: 'jpeg', quality: 55 }); } catch (_) { }
-  const t = `${note ? note + '\n' : ''}Page: ${s.title || '(no title)'}\nAddress: ${p.url()}${s.where ? `\nScrolled down: about ${Math.min(100, s.where)}% of the page seen` : ''}\n\nThings OMEGA can click or type in (use the number):\n${s.items.join('\n') || '(none found)'}\n\nWhat the page says:\n${s.text || '(no text)'}`;
+  const t = `${note ? note + '\n' : ''}Page: ${s.title || '(no title)'}\nAddress: ${p.url()}${s.login ? '\nLOGIN NEEDED: this page asks for a password or a sign-in code. OMEGA never types those. Kevin types it himself in this browser window on the PC, then tells OMEGA to go on.' : ''}${s.where ? `\nScrolled down: about ${Math.min(100, s.where)}% of the page seen` : ''}\n\nThings OMEGA can click or type in (use the number):\n${s.items.join('\n') || '(none found)'}\n\nWhat the page says:\n${s.text || '(no text)'}`;
   return { content: [{ type: 'text', text: t }, ...(shot ? [{ type: 'image', data: shot.toString('base64'), mimeType: 'image/jpeg' }] : [])] };
 }
 // find a numbered item ("3") or something by its words ("Sign in")

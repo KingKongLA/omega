@@ -10,6 +10,7 @@ OMEGA Bridge is a small free helper. While it runs on your PC, OMEGA on your iPh
 - **new in 0.2:** run a command or a program ("run node app.js on my PC", "run python hello.py on my PC") and show you what it printed
 - **new in 0.3:** use a real browser window on your PC ("open youtube.com in my browser on my PC and search lofi beats"). OMEGA opens the page, reads it, sends you a picture of it, and can click and type for you
 - **new in 0.4:** scroll long pages ("scroll down", "scroll to the reviews") and pick from dropdowns ("pick Large in the size menu"). Also: closing the bridge with Ctrl+C now really quits it and closes its browser
+- **new in 0.5:** when a page in the PC browser asks you to sign in (a password or a code box), OMEGA stops and shows "Your turn": type it yourself in that browser window on the PC, then tap **I'm done, go on** on your phone. OMEGA never types passwords or codes. Your phone also shows a little status line for your PC (☰ → Plug-ins → Advanced → My PC): bridge version, browser add-on on/off, allowed folders.
 
 **Saving, running, clicking, typing and picking from a dropdown always ask twice** (Allow once, then "Are you sure?"). They can never be "always allowed". It cannot delete files, and it never runs commands that could wreck a PC (format, shutdown, wiping a drive...).
 

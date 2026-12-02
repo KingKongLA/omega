@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.30.1';
+const VERSION = '3.31.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -1107,6 +1107,31 @@ function downName(t) {
   const n = m && m[1].replace(/\b(servers?|app|website|site)\b/g, '').trim();
   return n && !DOWN_NOT.test(n) ? n : '';
 }
+// 3.31.0: Used cars (Everylot, free, no key): "how much is a used honda civic", "used tacomas near me under 25k", "car price drops near LA"
+const CAR_MAKES = 'acura|alfa romeo|audi|bmw|buick|cadillac|chevy|chevrolet|chrysler|dodge|fiat|ford|genesis|gmc|honda|hyundai|infiniti|jaguar|jeep|kia|land rover|lexus|lincoln|lucid|mazda|mercedes-benz|mercedes|benz|mini|mitsubishi|nissan|polestar|porsche|ram|rivian|subaru|tesla|toyota|volkswagen|vw|volvo';
+const CAR_MODEL_MAKE = { civic: 'Honda', accord: 'Honda', 'cr-v': 'Honda', crv: 'Honda', 'hr-v': 'Honda', pilot: 'Honda', odyssey: 'Honda', camry: 'Toyota', corolla: 'Toyota', rav4: 'Toyota', tacoma: 'Toyota', tundra: 'Toyota', prius: 'Toyota', highlander: 'Toyota', '4runner': 'Toyota', sienna: 'Toyota', supra: 'Toyota', mustang: 'Ford', 'f-150': 'Ford', f150: 'Ford', explorer: 'Ford', bronco: 'Ford', 'maverick': 'Ford', silverado: 'Chevrolet', camaro: 'Chevrolet', corvette: 'Chevrolet', tahoe: 'Chevrolet', equinox: 'Chevrolet', malibu: 'Chevrolet', altima: 'Nissan', sentra: 'Nissan', rogue: 'Nissan', wrangler: 'Jeep', 'grand cherokee': 'Jeep', 'model 3': 'Tesla', 'model y': 'Tesla', 'model s': 'Tesla', 'model x': 'Tesla', cybertruck: 'Tesla', elantra: 'Hyundai', sonata: 'Hyundai', tucson: 'Hyundai', 'santa fe': 'Hyundai', 'ioniq 5': 'Hyundai', forte: 'Kia', sportage: 'Kia', sorento: 'Kia', telluride: 'Kia', soul: 'Kia', outback: 'Subaru', forester: 'Subaru', crosstrek: 'Subaru', impreza: 'Subaru', wrx: 'Subaru', jetta: 'Volkswagen', golf: 'Volkswagen', tiguan: 'Volkswagen', 'cx-5': 'Mazda', 'cx-50': 'Mazda', mazda3: 'Mazda', miata: 'Mazda', 'mx-5': 'Mazda', charger: 'Dodge', challenger: 'Dodge', durango: 'Dodge', 'is 350': 'Lexus', rx: 'Lexus', 'rx 350': 'Lexus', 'es 350': 'Lexus', 'model-3': 'Tesla' };
+const MAKE_NAME = { chevy: 'Chevrolet', vw: 'Volkswagen', mercedes: 'Mercedes-Benz', benz: 'Mercedes-Benz', bmw: 'BMW', gmc: 'GMC', ram: 'Ram', mini: 'MINI' };
+const CAR_NOT_MODEL = /^(for|near|under|below|in|at|on|around|cars?|trucks?|suvs?|prices?|deals?|worth|cost|go|goes|with|that|is|are|used|sale|lots?|dealers?|or|and|from|than|less|over|right|now|today|me|my|the|a|an|to|price)$/i;
+const titleCar = s => s.split(/\s+/).map(w => /^(cr|hr|cx|mx|f|rav|wrx|rx|es|is|gt)[-\d]*/i.test(w) && /\d|-/.test(w) || /^(wrx|rx|es|is|gt|suv)$/i.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' ');
+function carOf(t) { // { make, model } from "a used honda civic", "2019 tacoma", "tesla model 3"
+  const low = ' ' + String(t).toLowerCase().replace(/[’']s\b/g, 's').replace(/[^a-z0-9 -]+/g, ' ') + ' ';
+  for (const k of Object.keys(CAR_MODEL_MAKE).sort((a, b) => b.length - a.length)) if (new RegExp(`[ ]${k.replace(/-/g, '-?')}s?[ ]`).test(low)) return { make: CAR_MODEL_MAKE[k], model: titleCar(k.replace(/^crv$/, 'cr-v').replace(/^f150$/, 'f-150').replace(/^model-3$/, 'model 3')) };
+  const m = low.match(new RegExp(`[ ](${CAR_MAKES})s?(?:[ ]([a-z0-9-]+))?(?:[ ]([0-9]{3,4}|series|class|[a-z]))?(?=[ ])`));
+  if (!m) return null;
+  const make = MAKE_NAME[m[1]] || titleCar(m[1]), mdl = m[2] && !CAR_NOT_MODEL.test(m[2]) && !/^(19|20)\d\d$/.test(m[2]) ? m[2].replace(/s$/, '') : '';
+  return { make, model: mdl ? titleCar(mdl + (m[3] && /^(\d+|series|class)$/.test(m[3]) ? ' ' + m[3] : '')) : '' };
+}
+const CAR_BODY = /\b(used|pre-?owned|second-?hand) (cars?|trucks?|pickups?|suvs?|vans?|minivans?|evs?|electric cars?|sedans?|coupes?|convertibles?|hybrids?)\b|\b(cars?|trucks?|suvs?) for sale\b|\bcar lots?\b|\b(car|truck|suv|vehicle)s? price (drops?|cuts?)\b|\bprice (drops?|cuts?) on (used )?(cars?|trucks?|suvs?)\b|\bcars? (that )?(just )?(dropped|got cheaper)\b/i;
+const CAR_NOT = /\brecalls?\b|\b(rent(al|ing)?|rent a|lease|leasing|insurance|loan|financ\w*|tips?|advice|checklist|inspect\w*|carfax|how (do|to|should) (i |you )?(buy|sell|negotiate|trade)|should i (buy|get)|is it (smart|worth it|a good idea)|toy|hot ?wheels|lego|rc car|car seats?|car wash|car (games?|memes?)|wallpaper|draw|code|game)\b/i;
+const USED_CAR_WHEN = { test: t => !CAR_NOT.test(t) && (CAR_BODY.test(t) || (!!carOf(t) && /\b(used|pre-?owned|second-?hand|for sale|dealers?(ships?)?|on (the )?lots?|in stock|worth|go(es)? for|asking prices?|selling for|price drops?)\b/i.test(t))) };
+const US_STATE = { california: 'CA', texas: 'TX', florida: 'FL', 'new york': 'NY', arizona: 'AZ', nevada: 'NV', washington: 'WA', oregon: 'OR', colorado: 'CO', georgia: 'GA', illinois: 'IL', ohio: 'OH', michigan: 'MI', utah: 'UT', 'new jersey': 'NJ', 'north carolina': 'NC', pennsylvania: 'PA', virginia: 'VA', massachusetts: 'MA', tennessee: 'TN' };
+const stateOf = t => { const low = String(t).toLowerCase(); for (const [n, a] of Object.entries(US_STATE)) if (new RegExp(`\\b${n}\\b`).test(low)) return a; const m = String(t).match(/\b(?:in|near) (CA|TX|FL|NY|AZ|NV|WA|OR|CO|GA|IL)\b/); return m ? m[1] : ''; };
+function carNear(t) { // "near me" / nothing → your city; "in san diego", "near 92101" → that place
+  const z = String(t).match(/\b\d{5}\b/); if (z && !/\$\s?\d{5}|\d{5} ?(miles|mi)\b/i.test(t)) return z[0];
+  const m = String(t).match(/\b(?:near|in|around|by)\s+([A-Za-z][A-Za-z .'-]{1,30}?)(?=\s*(?:\?|!|\.|,|$|\b(?:under|below|for|with|that|right now|today|this week|less|cheaper|over)\b))/i);
+  const p = m && !NOT_PLACE.test(m[1]) && !/^(stock|sale|town|here|my area|the area|area|budget|general|price)$/i.test(m[1].trim()) ? PLACE_ALIASES[m[1].trim().toLowerCase()] || m[1].trim() : (profile.city || 'Los Angeles');
+  return p === 'Los Angeles' ? 'Los Angeles, CA' : p;
+}
 // 3.29.0: Flight status (Airportia, free, no key): "is AA100 on time", "has UA 920 landed", "LAX departures"
 const FLIGHT_CTX = /\b(flights?|plane|landed|land(s|ing)?|depart(s|ed|ing|ures?)?|arriv(e|es|ed|ing|als?)|gate|terminal|baggage|delay(s|ed)?|on time|late|cancell?(ed|ations?)|status|took off|tak(e|es|ing) off|in the air|where is|board)\b/i;
 const AIRLINE2 = new Set('aa ua dl wn as b6 nk f9 g4 ha sy ac ba af lh ek qr am y4 ib kl qf nh jl cx sq tk vs lx ay ei ws ua mx av cm la ke oz ci br'.split(' '));
@@ -1173,7 +1198,7 @@ const CONNECTOR_CATALOG = [
   { name: 'Tavily', icon: '🧭', url: 'https://mcp.tavily.com/mcp/?tavilyApiKey={key}', needsKey: 'Paste your free Tavily key (tavily.com → API keys)', desc: 'Search made for AI: news, research and facts with sources' },
   { name: 'Trivago', icon: '🏨', url: 'https://mcp.trivago.com/mcp', desc: 'Hotels: live prices from the big booking sites for any city and dates', when: /\b(hotels?|motels?|resorts?|hostels?|airbnb|places? to stay|where (should|can|to) (i|we) stay|accommodations?|lodging|book a room)\b/i, defaults: { country: 'US', currency: 'USD', language: 'EN_US' }, drop: ['system_message', 'main_image', 'deal_url', 'price_attributes', 'latitude', 'longitude', 'accommodation_id', 'arrival', 'departure'], max: 8000 },
   { name: 'Kiwi.com', icon: '✈️', url: 'https://mcp.kiwi.com', desc: 'Flights: cheapest and fastest flights between any two cities, with booking links', when: { test: t => /\b(flights?|fly(ing)? (to|from|out)|plane tickets?|airfare|air fare|cheap(est)? (tickets? )?to)\b/i.test(t) && !FLIGHT_WHEN.test(t) }, defaults: { currency: 'USD', locale: 'en' }, bare: true, hide: /feedback/i, drop: ['imageId', 'id', 'searchTimeMs', 'fromName', 'toName', 'fromCountry', 'toCountry', 'fromCity', 'toCity', 'cabinClass', 'durationSeconds'], max: 7000 },
-  { name: 'AgentDeals', icon: '🛒', url: 'https://agentdeals.app/mcp', desc: 'Shopping: compare prices at Amazon, Walmart, Target, Best Buy, Costco and 160+ stores, plus today\'s best deals', when: /^(?![\s\S]*\b(stocks?|shares?|bitcoin|btc|ethereum|eth|crypto|coins?|flights?|plane|hotels?|gas prices?|rent|tickets?)\b)[\s\S]*\b(cheapest|best price|lowest price|price (of|for|on)|prices (of|for|on)|how much (is|are|does|do|for)|deals? (on|for)|best deals?|on sale|black friday|cyber monday|where (can|should|do|to) (i )?buy|compare prices|shopping for|worth buying|buy (a|an|the|some|new))\b/i, defaults: { limit: 8 }, drop: ['image', 'as_of', 'parsed', 'complete', 'stale', 'degraded', 'affiliate'], max: 6000 },
+  { name: 'AgentDeals', icon: '🛒', url: 'https://agentdeals.app/mcp', desc: 'Shopping: compare prices at Amazon, Walmart, Target, Best Buy, Costco and 160+ stores, plus today\'s best deals', when: { test: t => /^(?![\s\S]*\b(stocks?|shares?|bitcoin|btc|ethereum|eth|crypto|coins?|flights?|plane|hotels?|gas prices?|rent|tickets?)\b)[\s\S]*\b(cheapest|best price|lowest price|price (of|for|on)|prices (of|for|on)|how much (is|are|does|do|for)|deals? (on|for)|best deals?|on sale|black friday|cyber monday|where (can|should|do|to) (i )?buy|compare prices|shopping for|worth buying|buy (a|an|the|some|new))\b/i.test(t) && !USED_CAR_WHEN.test(t) }, defaults: { limit: 8 }, drop: ['image', 'as_of', 'parsed', 'complete', 'stale', 'degraded', 'affiliate'], max: 6000 },
   { name: "What's Up In", icon: '🎟️', url: 'https://whatsupin.ai/mcp', desc: 'Events: concerts, comedy, festivals, food, sports and free things to do in LA and 35+ big cities', when: /^(?![\s\S]*\b(tv|netflix|hulu|episodes?|current events|news)\b)([\s\S]*\b(events?|concerts?|shows?|gigs?|festivals?|comedy|stand-?up|parties|party|nightlife|live music|exhibits?|markets?)\b[\s\S]*\b(tonight|today|tomorrow|this (week|weekend|month|friday|saturday|sunday)|next (week|weekend)|in [a-z]{2,}|near|around)\b|[\s\S]*\b(things|stuff|something fun) to do\b|[\s\S]*\bwhat'?s (happening|going on)\b)/i, defaults: { limit: 10 }, hide: /list_cities|get_city|get_event/, drop: ['sources', 'first_seen', 'last_seen', 'last_fetched', 'changed', 'posted_by_sources', 'rv', 'id', 'region', 'categories', 'searched', 'guidance', 'briefing_url', 'data_generated', 'coverage', 'attribution', 'by_day', 'search'], max: 6000 },
   { name: 'Sports Live', icon: '🏈', url: 'https://sports-scores-mcp.sigrunner.workers.dev/mcp', desc: 'Sports extras: injury reports, betting odds and spreads, matchup form and the latest league news (NFL, NBA, MLB, NHL, soccer, college, UFC)', when: SPORTS_EXTRA, hide: /list_sports|list_odds_leagues/, defaults: { limit: 12 }, drop: ['field_safety', 'see_also', 'served_at_utc', 'source_timestamp', 'league_id', 'season', 'round', 'source_updated_utc', 'data_age_seconds', 'status_raw', 'source', 'provider', 'freshest_data_age_seconds'], max: 6000 },
   { name: 'CoinGecko', icon: '🪙', url: 'https://mcp.coingecko.com/mcp', desc: 'Crypto extras: trending coins, biggest gainers and losers, crypto news, overall market and side-by-side coin comparisons', when: CRYPTO_EXTRA, hide: /search-coins|send_feedback|get-categories/, drop: ['image', 'sparkline7d', 'icons'], max: 5000 },
@@ -1182,6 +1207,7 @@ const CONNECTOR_CATALOG = [
   { name: 'Is it down?', icon: '🚦', url: 'https://whatsdownnow.com/mcp', desc: 'Is it down? Live status of 280 apps, games and sites (Instagram, TikTok, Discord, PlayStation, Xbox, Fortnite, ChatGPT, banks…) from their official status pages, a live check and user reports', when: { test: t => DOWN_WHEN.test(t) && !!downName(t) }, direct: true, hide: /alert|report_issue|request_service|check_stack/, max: 4000 },
   { name: 'TikTok', icon: '🎵', url: 'https://viewoo.co/api/mcp', desc: 'Live TikTok numbers: any public account\'s followers, likes and bio, its newest videos with views, and its stories (read-only, no TikTok login)', when: { test: t => TIKTOK_WHEN.test(t) && !DOWN_WHEN.test(t) && !TIKTOK_MAKE.test(t) }, direct: true, hide: /resolve_url/, max: 5000 },
   { name: 'Flight status', icon: '🛫', url: 'https://www.airportia.com/mcp', desc: 'Is my flight on time? Live status of any flight by its number (gate, terminal, delays, where the plane is now) and live departures and arrivals boards for any airport (Airportia)', when: FLIGHT_WHEN, direct: true, hide: /^search$/, max: 5000 },
+  { name: 'Used cars', icon: '🚘', url: 'https://everylot.com/mcp', desc: 'Used cars for sale at real dealers near you: asking prices and miles, what a model usually sells for, and this week\'s biggest price drops (Everylot)', when: USED_CAR_WHEN, direct: true, hide: /^(search|fetch)$/, max: 5000 },
   { name: 'Group links', icon: '🎁', url: 'https://150ct.com/mcp', desc: 'Makes free share links, no sign-up: Secret Santa name draw, potluck sign-up sheet, "when works?" date poll, split the bill, gift registry, football squares, golf scorecard (150ct.com). It only makes the link, you send it', when: GROUP_WHEN, direct: true, final: true, hide: /cups_to_grams|compare_time_zones/, max: 3000 },
   { name: 'My PC', icon: '💻', url: '', bridge: true, needsKey: 'Start OMEGA Bridge on your Windows PC (free helper, see the guide in OMEGA\'s GitHub, folder bridge). Then scan the QR code it shows with your iPhone camera, or paste its pairing link here.', desc: 'OMEGA Bridge: look at files and the screen on your PC, save files, run commands and use a real browser there (open, click, type), only when you tap Allow (changes also ask "Are you sure?")' },
   { name: 'Zapier', icon: '⚡', url: '', needsKey: 'Go to mcp.zapier.com, make your MCP server, copy its address and paste it in the address box', desc: 'Connect 8,000+ apps (Gmail, Sheets, Calendar…) through your Zapier account', manual: true },
@@ -1294,6 +1320,21 @@ CONNECTOR_CATALOG.find(c => c.name === 'Flight status').guess = t => {
 CONNECTOR_CATALOG.find(c => c.name === 'Flight status').format = t => {
   const s = String(t || '').replace(/\?utm_[^\s)]*/g, '').trim(); if (!s || /^\s*[[{]/.test(s)) return '';
   const L = s.split('\n').filter(l => l.trim()); return '🛫 ' + L.slice(0, 16).join('\n') + (L.length > 16 ? '\n…' : '');
+};
+CONNECTOR_CATALOG.find(c => c.name === 'Used cars').guess = t => {
+  const low = t.toLowerCase(), car = carOf(t), st = stateOf(t);
+  if (/\bprice (drops?|cuts?)|\b(dropped|cut|lowered|slashed) (their |the )?prices?|\bgot cheaper\b|\bjust dropped\b/.test(low)) return { tool: 'price_drops', args: { near: carNear(t), limit: 6 } };
+  const listWords = /\b(near|around|under|below|less than|cheaper than|up to|max|find|show|list|any|for sale|in stock|on (the )?lots?|deals?|cheapest|best|good)\b/;
+  if (car && car.model && /\b(how much|what (do|does|are|is|'?s)|go(es)? for|worth|average|median|typical|usually|price (of|for|range)|cost|asking price)\b/.test(low) && !listWords.test(low)) return { tool: 'market_prices', args: { make: car.make, model: car.model, ...(st ? { state: st } : {}) } };
+  const y = low.match(/\b(19[89]\d|20[0-3]\d)\b(\s*(\+|or (newer|later|up)|and (newer|up)))?/), money = low.match(/\b(?:under|below|less than|up to|max|cheaper than|no more than)\s*\$?\s*(\d{1,3}(?:,\d{3})?(?:\.\d+)?)\s*(k|grand|thousand)?\b/);
+  const max = money ? Math.round(parseFloat(money[1].replace(/,/g, '')) * (money[2] || parseFloat(money[1].replace(/,/g, '')) < 300 ? 1000 : 1)) : 0;
+  const body = (low.match(/\b(trucks?|pickups?|suvs?|minivans?|vans?|evs?|electric cars?|sedans?|convertibles?|hybrids?)\b/) || [])[1];
+  const query = car ? `${car.make} ${car.model}`.trim() : body ? 'used ' + body : 'used cars';
+  return { tool: 'search_listings', args: { query, near: carNear(t), ...(max ? { price_max: max } : {}), ...(y ? { year_min: +y[1], ...(y[2] ? {} : { year_max: +y[1] }) } : {}), limit: 6 } };
+};
+CONNECTOR_CATALOG.find(c => c.name === 'Used cars').format = t => {
+  const s = String(t || '').replace(/\?ref=claude/g, '').replace(/&ref=claude/g, '').replace(/ \(id [a-z0-9]+\)/g, '').trim(); if (!s || /^\s*[[{]/.test(s)) return '';
+  const L = s.split('\n').filter(l => l.trim()); return '🚘 ' + L.slice(0, 18).join('\n') + (L.length > 18 ? '\n…' : '');
 };
 CONNECTOR_CATALOG.find(c => c.name === 'Group links').guess = t => { // straight to the right maker when the message already has what it needs; else the brain fills it in (or asks)
   const low = t.toLowerCase(), money = (t.match(/\$\s?(\d+)|(\d+) ?(?:dollars|bucks)\b/i) || []), budget = money[1] || money[2] ? '$' + (money[1] || money[2]) : '';
@@ -1529,12 +1570,26 @@ async function addConnector(c, msgEl) {
   catch (e) { msgEl.textContent = `Couldn't connect to ${item.name}: ${e.message}`; }
   renderPlugins(); return ok;
 }
+// 3.31.0: a small "PC status" line under My PC: is the bridge reachable, its version, browser add-on on/off, allowed folders
+let pcStatAt = 0;
+async function pcStatusLine(c) {
+  const el = $('#pcStatus'); if (!el) return;
+  if (Date.now() - pcStatAt < 15000 && el.textContent) return; pcStatAt = Date.now();
+  el.textContent = 'Checking your PC…';
+  try {
+    const r = await mcpRPC(c, 'omega/status', {});
+    const n = (r.folders || []).length;
+    el.textContent = r.paused ? `Your PC is paused (Stop everything was used). Restart OMEGA Bridge on the PC to use it again. Bridge ${r.version || '?'}.`
+      : `Connected · OMEGA Bridge ${r.version || '?'} · browser add-on ${r.browser ? 'on' : 'off'} · ${n} allowed folder${n === 1 ? '' : 's'}`;
+  } catch (e) { el.textContent = "Can't reach your PC right now. Is the OMEGA Bridge window open on it?"; pcStatAt = 0; }
+}
 function renderAgent() {
   settings.allow = settings.allow || {};
   $('#agentOn').checked = settings.agent !== false;
   const al = Object.entries(settings.allow);
   $('#agentAllow').innerHTML = al.length ? al.map(([k, t]) => `<div class="plugrow"><span class="pic">✓</span><span class="ptx"><b>Always allowed</b><span>${esc(t)}</span></span><button type="button" data-unallow="${esc(k)}">Remove</button></div>`).join('') : '<p class="hint">Nothing is always-allowed. OMEGA will ask every time.</p>';
   const pc = plugSettings().conn.find(c => c.bridge); $('#pcBox').hidden = !pc;
+  if (pc) pcStatusLine(pc);
   const L = store.get('agentLog', []).slice(-20).reverse();
   $('#agentLog').innerHTML = L.length ? L.map(x => `<li>${esc(new Date(x.t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}: ${esc(x.what)} · <b>${esc(x.result)}</b></li>`).join('') : '<li>Nothing yet.</li>';
 }
@@ -2801,6 +2856,18 @@ function askPermission(ui, p) {
     ui.ans.before(card); toBottom();
   });
 }
+// 3.31.0: "take over" (like Claude in Chrome): the PC browser hit a sign-in box. OMEGA never types passwords or codes,
+// so Kevin types them himself on the PC, then taps "I'm done, go on". Resolves 'go' | 'stop'.
+function takeOver(ui, page) {
+  return new Promise(resolve => {
+    const card = document.createElement('div'); card.className = 'perm takeover';
+    const done = (r, line) => { if (card._done) return; card._done = true; const i = stopWaiters.indexOf(onStop); if (i >= 0) stopWaiters.splice(i, 1); card.className = 'perm small'; card.innerHTML = ''; card.textContent = line; agentLogAdd('Sign in yourself on your PC' + (page ? ' (' + hostOf(page) + ')' : ''), r === 'go' ? 'you signed in, went on' : 'stopped'); resolve(r); };
+    const onStop = () => done('stop', '⛔ Stopped at the sign-in');
+    card.innerHTML = `<div class="ph">🔑 <b>Your turn on your PC</b></div><div class="pd">This page${page ? ' (' + esc(hostOf(page)) + ')' : ''} wants you to sign in. Type your password or code yourself in the browser window on your PC. OMEGA never types those.</div><div class="pb"><button type="button" class="primary" data-t="go">I'm done, go on</button><button type="button" data-t="stop">Stop</button></div>`;
+    card.onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; b.dataset.t === 'go' ? done('go', '✓ You signed in. Going on') : done('stop', '⛔ You stopped at the sign-in'); };
+    stopWaiters.push(onStop); ui.ans.before(card); toBottom();
+  });
+}
 // ---- OMEGA Bridge (your PC): every tool call needs a fresh one-time approval, which OMEGA only asks for after you tap Allow ----
 const BRIDGE_SAY = { list_allowed_folders: 'See which PC folders OMEGA may look at', list_files: 'List the files in a folder', read_file: 'Read a file', search_files: 'Search your files by name', screenshot: 'Take a screenshot of your PC screen', write_file: 'Save a file', run_command: 'Run a command',
   browser_open: 'Open a page in the browser', browser_look: 'Look at the browser page', browser_click: 'Click on the page in the browser', browser_type: 'Type on the page in the browser', browser_scroll: 'Scroll the page in the browser', browser_select: 'Pick a choice on the page in the browser', browser_close: 'Close the browser' };
@@ -2895,7 +2962,7 @@ function agentFirstStep(task, tools) {
   return null;
 }
 async function agentRun(text, ui, turn) {
-  const tools = agentTools(), seen = new Set(), obs = []; let planned = false;
+  const tools = agentTools(), seen = new Set(), obs = [], tookOver = new Set(); let planned = false; // tookOver: one "your turn" card per sign-in page
   const task = text.replace(/^(?:hey |yo |ok |omega,? )*agent\b[:,]?\s*/i, '');
   let first = agentFirstStep(task, tools), dupOk = first ? 1 : 0;
   const sys = `You are OMEGA's agent planner. You get a task and tools. Work step by step: every reply picks ONE next tool call, or says you are done. You only know what the tool results tell you. Today is ${new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}${profile.city ? `; the user is in ${profile.city}` : ''}.\nTools (name args: what it does):\n` + tools.map(t => `- ${t.name} ${t.args}: ${t.desc}`).join('\n') +
@@ -2923,6 +2990,14 @@ async function agentRun(text, ui, turn) {
     step(ui, t.label(args)); ui.wt.textContent = j.say ? '🤖 ' + clip(j.say, 80) : t.label(args);
     try { const r = await Promise.race([t.run(args), sleep(30000).then(() => { throw new Error('took too long'); })]); obs.push({ call, text: r.text }); (r.sources || []).forEach(s => turn.sources.push(s)); if (r.url && r.images) { if (chat) chat.lastPage = r.url; if (r.images.length && !turn.pics) turn.pics = r.images.slice(0, 4); } if (r.shots && r.shots.length) showShots(ui, r.shots, r.browser); step(ui, `✓ ${r.label || t.name} done`); if (t.perm) agentLogAdd(t.label(args), 'done'); }
     catch (e) { obs.push({ call, text: 'FAILED: ' + clip(e.message, 120) }); step(ui, `⚠️ ${t.name} didn't work (${clip(e.message, 40)})`); if (t.perm) agentLogAdd(t.label(args), 'failed: ' + clip(e.message, 60)); }
+    const lastO = obs[obs.length - 1];
+    if (lastO && lastO.call === call && /^pc__browser_/.test(j.tool) && /\nLOGIN NEEDED:/.test(lastO.text) && !stopFlag && !tookOver.has(bridgePageNow)) { tookOver.add(bridgePageNow); // the page wants a password or code: Kevin takes over
+      step(ui, '🔑 Your turn: sign in on your PC'); ui.wt.textContent = '🔑 Waiting for you to sign in on your PC…';
+      const go = await takeOver(ui, bridgePageNow);
+      if (go !== 'go') { obs.push({ call: 'take over', text: 'Kevin did not sign in. Stop here and tell him the page needs him to sign in on the PC first.' }); break; }
+      step(ui, '✓ You signed in, going on'); obs.push({ call: 'take over', text: 'Kevin signed in himself in the PC browser just now. Look at the page again (browser_look) before the next step.' });
+      for (const c of [...seen]) if (/^pc__browser_look\b/.test(c)) seen.delete(c);
+    }
   }
   if (stopFlag) { turn.text = obs.length ? 'Stopped. Here is what I had found so far:\n\n' + obs.map(o => clip(o.text, 600)).join('\n\n') : '(stopped)'; render(ui.ans, turn.text); return true; }
   const live = obs.length ? `AGENT RESULTS (you ran these steps just now for the task "${clip(task, 200)}"):\n\n` + obs.map((o, k) => `Step ${k + 1}: ${o.call}\n${clip(o.text, 3000)}`).join('\n\n') : '';
@@ -3058,6 +3133,24 @@ function warmUp(force) {
 inp.addEventListener('input', () => warmUp());
 inp.addEventListener('focus', () => warmUp());
 setTimeout(() => warmUp(true), 1500);
+// 3.31.0: while you type a question that fits one of your connectors ("is AA100 on time", "used tacomas near me"), open the
+// connection to that connector early (the same trick as the brain warm-up), so its card doesn't wait for the handshake after you tap Send
+const connWarmAt = {}; let connWarmT = 0;
+function warmConn() {
+  clearTimeout(connWarmT);
+  connWarmT = setTimeout(() => {
+    const t = inp.value; if (t.trim().length < 6 || navigator.onLine === false) return;
+    let L = []; try { L = plugSettings().conn || []; } catch (_) { return; }
+    for (const c of L) {
+      const w = !c.bridge && c.url && connOf(c).when; let ok = false; try { ok = !!(w && w.test(t)); } catch (_) { } if (!ok) continue;
+      let o; try { o = new URL(c.url.replace('{key}', 'k')).origin; } catch (_) { continue; }
+      if (Date.now() - (connWarmAt[o] || 0) < 30000) continue; connWarmAt[o] = Date.now();
+      const old = document.querySelectorAll('link[data-cwarm]'); if (old.length >= 6) old[0].remove();
+      const l = document.createElement('link'); l.rel = 'preconnect'; l.href = o; l.crossOrigin = 'anonymous'; l.dataset.cwarm = '1'; document.head.appendChild(l);
+    }
+  }, 200);
+}
+inp.addEventListener('input', warmConn);
 const coarse = window.matchMedia && matchMedia('(pointer:coarse)').matches;
 inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.isComposing) { e.preventDefault(); send(); } });
 const SEND_SVG = sendBtn.innerHTML, STOP_SVG = '<svg width="14" height="14" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor"/></svg>';
@@ -3143,7 +3236,7 @@ async function send(opts = {}) {
     if (/^(what'?s|whats|what is|what was|what'?s|do you know|do you remember|remember|you remember|tell me)\s+my name\b|^who am i\b|\bwhat(?:'?s| is| was) my name\b/i.test(text) && profile.name) { turn.text = `Your name is ${profile.name}.`; render(ui.ans, turn.text); return; }
     // "what can you do?": a real list of OMEGA's abilities (the brain itself doesn't know them)
     if (!att && /^(?:yo |hey |so |ok |omega,? )*(?:what can (?:you|omega) do|what (?:are|r) (?:your|omega'?s) (?:features|abilities|skills)|what do you do|how do i use (?:you|omega|this)|help|what can i (?:ask|do with) (?:you|omega|this))\??$/i.test(text.trim())) {
-      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, 🪂 Fortnite item shop and news, 📜 on this day in history and famous birthdays, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, 🚦 Is it down? (is Instagram, PSN or Discord down right now), 🎵 TikTok (live followers and newest videos of any public account), 🛫 Flight status (\"is AA100 on time\", \"LAX departures\"), 🎁 Group links (\"make a secret santa for me, Mom, Dad and Ana\", potluck sheets, \"when works?\" polls, split the bill), and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\", \"run node app.js on my PC\" or \"open youtube.com in my browser on my PC and search lofi\" (a real browser window: I open pages, scroll, click, type and pick from dropdowns for you). I ask before every step, and saving, running, clicking or typing also asks \"Are you sure?\". OMEGA asks before every action.
+      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, 🪂 Fortnite item shop and news, 📜 on this day in history and famous birthdays, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, 🚦 Is it down? (is Instagram, PSN or Discord down right now), 🎵 TikTok (live followers and newest videos of any public account), 🛫 Flight status (\"is AA100 on time\", \"LAX departures\"), 🚘 Used cars (\"how much is a used honda civic\", \"used tacomas near me under 25k\", this week\'s car price drops), 🎁 Group links (\"make a secret santa for me, Mom, Dad and Ana\", potluck sheets, \"when works?\" polls, split the bill), and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\", \"run node app.js on my PC\" or \"open youtube.com in my browser on my PC and search lofi\" (a real browser window: I open pages, scroll, click, type and pick from dropdowns for you). I ask before every step, and saving, running, clicking or typing also asks \"Are you sure?\". OMEGA asks before every action.
 - **Browse**: say \"go to espn.com\" or paste a link and I read the page for you and show its pictures. Ask \"what's in the pictures on it?\" and I describe them.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Then just say what to change (\"make the button blue\"): I change only those lines and show you what changed, with Undo. Tap Download to save it. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
       render(ui.ans, turn.text); return;
     }

@@ -27,7 +27,8 @@ const txt = r => (r && r.result && r.result.content || []).map(c => c.text || ''
   const S = fs.readFileSync(path.join(BH, 'secret.txt'), 'utf8').trim();
   const call = async (name, args, confirmed) => { const ap = await rpc('omega/approve', confirmed ? { name, arguments: args, confirmed: true } : { name, arguments: args }, S); if (ap.error) return ap; return rpc('tools/call', { name, arguments: args, _meta: { 'omega/approval': ap.result.approval } }, S); };
   const init = await rpc('initialize', {}, S);
-  check('bridge says it is version 0.4.0', init.result && init.result.serverInfo.version === '0.4.0', init.result && init.result.serverInfo);
+  const want = require('../bridge/package.json').version; // 0.4.0 added scroll + dropdowns; later bridges keep them
+  check(`bridge says it is version ${want} (scroll + dropdowns since 0.4.0)`, init.result && init.result.serverInfo.version === want && want.split('.').map(Number)[1] >= 4, init.result && init.result.serverInfo);
   const list = (await rpc('tools/list', {}, S)).result.tools, risky = list.filter(t => t.annotations && t.annotations.destructiveHint).map(t => t.name);
   check('scroll and pick tools are listed', list.some(t => t.name === 'browser_scroll') && list.some(t => t.name === 'browser_select'), list.map(t => t.name));
   check('picking is marked risky, scrolling is not', risky.includes('browser_select') && !risky.includes('browser_scroll'), risky);

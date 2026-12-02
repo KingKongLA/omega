@@ -287,6 +287,8 @@ body{font:16px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sys
 /* agent permission cards (Allow once / Always allow / Deny) */
 .perm{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:8px 0;font-size:14.5px;background:var(--bg)}
 .perm.risky{border-color:#d97706}
+.perm.takeover{border-color:var(--accent,#0a84ff)}
+.perm.takeover .pd{word-break:normal}
 .perm .ph{line-height:1.4}
 .perm .pd{color:var(--mute);font-size:13px;margin-top:4px;word-break:break-all;white-space:pre-wrap;max-height:160px;overflow:auto}
 .perm .pb{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
