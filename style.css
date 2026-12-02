@@ -462,3 +462,7 @@ details.adv[open]>summary{color:var(--mute)}
 .plan li.did{color:var(--ink)}
 .plan li.did::before{background:var(--ok);border-color:var(--ok)}
 .plan li.did::after{content:'';position:absolute;left:6px;top:9px;width:3px;height:6px;border:solid #fff;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+/* 3.33.0: a drafted text/email in an answer: one quote block, normal text color, with a small Copy button (like Claude's drafts) */
+.md blockquote.draft{position:relative;color:var(--ink);background:var(--fill,var(--code));border-left-color:var(--acc);border-radius:0 10px 10px 0;padding:8px 12px 34px}
+.md blockquote p{margin:.35em 0}
+.md blockquote .qcopy{position:absolute;right:8px;bottom:6px;font:inherit;font-size:13px;padding:3px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--acc)}
