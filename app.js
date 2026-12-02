@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.29.0';
+const VERSION = '3.30.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -102,7 +102,7 @@ const codes = {}; let seq = 0;
 // ---------------- markdown + code blocks ----------------
 function inline(t) {
   t = String(t).replace(/\\\(\s?|\s?\\\)/g, '').replace(/\\(times|cdot)\b/g, '×').replace(/\\pm\b/g, '±').replace(/\\sqrt\{([^}]*)\}/g, '√($1)').replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, '($1)/($2)'); // math written in LaTeX shows as plain math
-  return esc(t).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s.,!?)]|$)/g, '$1<i>$2</i>').replace(/(^|[\s(])_([^_\s][^_]*?)_(?=[\s.,!?)]|$)/g, '$1<i>$2</i>')
+  return esc(t).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/~~([^~\n]+)~~/g, '<s>$1</s>').replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s.,!?)]|$)/g, '$1<i>$2</i>').replace(/(^|[\s(])_([^_\s][^_]*?)_(?=[\s.,!?)]|$)/g, '$1<i>$2</i>')
     .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, (m, a, u) => `<a href="${u}" target="_blank" rel="noopener">${a}</a>`)
     .replace(/(^|[\s(])(https:\/\/[^\s<)"]+[^\s<)".,!?])/g, (m, pre, u) => `${pre}<a href="${u}" target="_blank" rel="noopener">${u.replace(/^https:\/\/(www\.)?/, '').slice(0, 48)}</a>`);
 }
@@ -132,7 +132,7 @@ function mdBlock(t) {
     if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l)) { flushP(); flushL(); h += '<hr>'; continue; }
     if ((m = l.match(/^\s*>\s?(.*)/))) { flushP(); flushL(); h += '<blockquote>' + inline(m[1]) + '</blockquote>'; continue; }
     if ((m = l.match(/^#{1,6}\s+(.*)/))) { flushP(); flushL(); h += '<h3>' + inline(m[1]) + '</h3>'; continue; }
-    if ((m = l.match(ITEM))) { flushP(); addItem(m[1].length, m[2] ? 'ul' : 'ol', m[3] ? +m[3] : 1, m[4]); continue; }
+    if ((m = l.match(ITEM))) { flushP(); addItem(m[1].length, m[2] ? 'ul' : 'ol', m[3] ? +m[3] : 1, m[4].replace(/^\[ \]\s+/, '☐ ').replace(/^\[[xX]\]\s+/, '☑ ')); continue; } // 3.30.0: "- [ ] task" checklists show as boxes
     if (list && !para.length && /^\s{2,}\S/.test(l)) { const last = list.items[list.items.length - 1], tgt = last.sub ? last.sub.items[last.sub.items.length - 1] : last; tgt.x += '\n' + l.trim(); continue; } // an indented line under a list item belongs to it
     flushL(); para.push(l);
   }
@@ -1133,6 +1133,33 @@ function airportOf(t) {
   if (m && !NOT_AIRPORT.has(m[1].trim().toLowerCase())) return m[1].trim();
   const c = s.match(/\b([a-z]{3})\s+(?:departures?|arrivals?)\b/i); return c && !NOT_AIRPORT.has(c[1].toLowerCase()) ? c[1].toUpperCase() : '';
 }
+// 3.30.0: Group links (150ct.com, free, no sign-up): Secret Santa name draws, potluck sign-up sheets, "when works?" date polls, split-the-bill tabs,
+// gift registries and football squares. It only MAKES a link (nothing is sent to anyone); OMEGA shows the link to share + your private host link.
+const GROUP_KIND = /\b(secret santa|white elephant|gift (exchange|swap)|name draw|draw(ing)? names|kris kringle|potluck|sign-?up sheet|who'?s bringing (what|which)|(date|doodle|availability|schedule|scheduling) poll|when (works|is everyone free)|find a (time|day|date) (that works|for everyone|when everyone)|split (the |a |our )?(bill|check|costs?|expenses?|tab|rent)|who owes (who|whom|what)|expense split|(football|super ?bowl) squares|golf scorecard|(gift|baby|wedding|birthday|christmas) registry|wish ?list link)\b/i;
+const GROUP_WHEN = { test: t => GROUP_KIND.test(t) && /\b(make|create|set ?up|start|organi[sz]e|run|draw|do|need|want|put together|throw|plan|host|send|share|let'?s)\b|^\s*(secret santa|potluck|date poll|split)\b/i.test(t) && !/\b(ideas?|what (should|to|do) i (get|buy)|gifts? (for|under)|under \$|what is|what'?s an?|how (does|do)|rules|history of|meaning)\b/i.test(t) };
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'], WDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+// "dec 20", "december 20th", "12/20", "tomorrow", "this saturday", "next friday" → YYYY-MM-DD (always today or later)
+function dayOf(t, from = new Date()) {
+  const low = String(t).toLowerCase(), base = new Date(from.getFullYear(), from.getMonth(), from.getDate()); let m;
+  const fix = (mo, d) => { const x = new Date(base.getFullYear(), mo, d); if (x < base) x.setFullYear(x.getFullYear() + 1); return x; };
+  if (/\btoday|tonight\b/.test(low)) return base;
+  if (/\btomorrow\b/.test(low)) return new Date(base.getTime() + 864e5);
+  if ((m = low.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.? (\d{1,2})(?:st|nd|rd|th)?\b/))) return fix(MONTHS.indexOf(m[1].slice(0, 3)), +m[2]);
+  if ((m = low.match(/\b(\d{1,2})(?:st|nd|rd|th)? (?:of )?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/))) return fix(MONTHS.indexOf(m[2]), +m[1]);
+  if ((m = low.match(/\b(\d{1,2})\/(\d{1,2})\b/)) && +m[1] >= 1 && +m[1] <= 12) return fix(+m[1] - 1, +m[2]);
+  if ((m = low.match(/\b(?:(this|next) )?(sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?\b/)) && !/\bsat (test|exam|score)/.test(low)) { const w = WDAYS.findIndex(d => d.startsWith(m[2].slice(0, 3))); let add = (w - base.getDay() + 7) % 7; if (m[1] === 'next' && add < 7) add += add === 0 ? 7 : 0; return new Date(base.getTime() + add * 864e5); }
+  return null;
+}
+const ymdOf = d => d ? d.toLocaleDateString('en-CA') : '';
+// names in "secret santa for me, Mom, Dad and Ana" / "split the bill with Jay, Lu and Max"
+function namesOf(t) {
+  const m = String(t).match(/(?:\bfor|\bwith|\bbetween|\bamong|\bnames?:?|\bpeople:?|:)\s+((?:[A-Za-z][\w'.-]*(?: [A-Z][\w'.-]*)?\s*(?:,|&|\band\b|\+)\s*)+(?:and |& )?[A-Za-z][\w'.-]*(?: [A-Z][\w'.-]*)?)/);
+  if (!m) return [];
+  const NOT = /^(my|our|the|a|an|this|that|family|friends|work|office|coworkers|everyone|people|us|them|budget|limit|under|on|by|at|in|it|christmas|xmas|party|dinner|trip|everybody)$/i;
+  const out = [];
+  for (let x of m[1].split(/\s*(?:,|&|\band\b|\+)\s*/)) { x = x.trim().replace(/[.!?]+$/, ''); if (!x || NOT.test(x)) continue; if (/^(me|myself|i)$/i.test(x)) x = profile.name || 'Me'; if (!/^[A-Za-z][\w'.-]*( [A-Za-z][\w'.-]*)?$/.test(x) || x.length > 24) continue; x = x[0].toUpperCase() + x.slice(1); if (!out.includes(x)) out.push(x); }
+  return out;
+}
 const FLIGHT_WHEN = { test: t => FLIGHT_CTX.test(t) && !/\b(cheap(est)?|price|cost|how much|book(ing)?|deals?|tickets?|fares?|airfare)\b/i.test(t) && (!!flightNo(t) || (BOARD_RE.test(t) && !!airportOf(t))) };
 const CONNECTOR_CATALOG = [
   { name: 'Exa', icon: '🔎', url: 'https://mcp.exa.ai/mcp', desc: 'Smart web search: OMEGA uses it with its own search for better, fresher results', web: true },
@@ -1155,6 +1182,7 @@ const CONNECTOR_CATALOG = [
   { name: 'Is it down?', icon: '🚦', url: 'https://whatsdownnow.com/mcp', desc: 'Is it down? Live status of 280 apps, games and sites (Instagram, TikTok, Discord, PlayStation, Xbox, Fortnite, ChatGPT, banks…) from their official status pages, a live check and user reports', when: { test: t => DOWN_WHEN.test(t) && !!downName(t) }, direct: true, hide: /alert|report_issue|request_service|check_stack/, max: 4000 },
   { name: 'TikTok', icon: '🎵', url: 'https://viewoo.co/api/mcp', desc: 'Live TikTok numbers: any public account\'s followers, likes and bio, its newest videos with views, and its stories (read-only, no TikTok login)', when: { test: t => TIKTOK_WHEN.test(t) && !DOWN_WHEN.test(t) && !TIKTOK_MAKE.test(t) }, direct: true, hide: /resolve_url/, max: 5000 },
   { name: 'Flight status', icon: '🛫', url: 'https://www.airportia.com/mcp', desc: 'Is my flight on time? Live status of any flight by its number (gate, terminal, delays, where the plane is now) and live departures and arrivals boards for any airport (Airportia)', when: FLIGHT_WHEN, direct: true, hide: /^search$/, max: 5000 },
+  { name: 'Group links', icon: '🎁', url: 'https://150ct.com/mcp', desc: 'Makes free share links, no sign-up: Secret Santa name draw, potluck sign-up sheet, "when works?" date poll, split the bill, gift registry, football squares, golf scorecard (150ct.com). It only makes the link, you send it', when: GROUP_WHEN, direct: true, hide: /cups_to_grams|compare_time_zones/, max: 3000 },
   { name: 'My PC', icon: '💻', url: '', bridge: true, needsKey: 'Start OMEGA Bridge on your Windows PC (free helper, see the guide in OMEGA\'s GitHub, folder bridge). Then scan the QR code it shows with your iPhone camera, or paste its pairing link here.', desc: 'OMEGA Bridge: look at files and the screen on your PC, save files, run commands and use a real browser there (open, click, type), only when you tap Allow (changes also ask "Are you sure?")' },
   { name: 'Zapier', icon: '⚡', url: '', needsKey: 'Go to mcp.zapier.com, make your MCP server, copy its address and paste it in the address box', desc: 'Connect 8,000+ apps (Gmail, Sheets, Calendar…) through your Zapier account', manual: true },
 ];
@@ -1266,6 +1294,44 @@ CONNECTOR_CATALOG.find(c => c.name === 'Flight status').guess = t => {
 CONNECTOR_CATALOG.find(c => c.name === 'Flight status').format = t => {
   const s = String(t || '').replace(/\?utm_[^\s)]*/g, '').trim(); if (!s || /^\s*[[{]/.test(s)) return '';
   const L = s.split('\n').filter(l => l.trim()); return '🛫 ' + L.slice(0, 16).join('\n') + (L.length > 16 ? '\n…' : '');
+};
+CONNECTOR_CATALOG.find(c => c.name === 'Group links').guess = t => { // straight to the right maker when the message already has what it needs; else the brain fills it in (or asks)
+  const low = t.toLowerCase(), money = (t.match(/\$\s?(\d+)|(\d+) ?(?:dollars|bucks)\b/i) || []), budget = money[1] || money[2] ? '$' + (money[1] || money[2]) : '';
+  const titled = (re, def) => { const m = t.match(re); return m ? m[1].trim().replace(/\s+/g, ' ').slice(0, 80) : def; };
+  if (/secret santa|white elephant|gift (exchange|swap)|name draw|draw(ing)? names|kris kringle/.test(low)) {
+    const names = namesOf(t); if (names.length < 3) return null;
+    const d = dayOf(t.replace(/\$\s?\d+/g, ''));
+    return { tool: 'create_gift_exchange', args: { names, title: /white elephant/.test(low) ? 'White Elephant' : 'Secret Santa', ...(budget ? { budget } : {}), ...(d && /\b(on|for|exchange|party)\b.{0,20}\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{1,2}\/|tomorrow|mon|tue|wed|thu|fri|sat|sun)/i.test(t) ? { date: ymdOf(d) } : {}) } };
+  }
+  if (/split (the |a |our )?(bill|check|costs?|expenses?|tab|rent)|who owes|expense split/.test(low)) {
+    const people = namesOf(t); if (people.length < 2) return null;
+    return { tool: 'create_expense_split', args: { people, title: titled(/\b(?:for|from) (?:our |the |my )?((?:[a-z]+ ){0,2}(?:trip|dinner|vacation|weekend|house|party|getaway|road ?trip))\b/i, 'Split the bill') } };
+  }
+  if (/potluck|sign-?up sheet|who'?s bringing/.test(low)) {
+    const d = dayOf(t); if (!d) return null;
+    const title = /friendsgiving/.test(low) ? 'Friendsgiving' : /christmas|xmas/.test(low) ? 'Christmas potluck' : /new year/.test(low) ? "New Year's potluck" : 'Potluck';
+    return { tool: 'create_potluck', args: { title, date: ymdOf(d) } };
+  }
+  if (/poll|when (works|is everyone free)|find a (time|day|date)/.test(low)) {
+    const base = new Date();
+    let days = [];
+    if (/\bthis weekend\b/.test(low)) { const sat = dayOf('saturday'); days = [sat, new Date(sat.getTime() + 864e5)]; }
+    else if (/\bnext weekend\b/.test(low)) { const sat = new Date(dayOf('saturday').getTime() + 7 * 864e5); days = [sat, new Date(sat.getTime() + 864e5)]; }
+    else if (/\bnext week\b/.test(low)) { const mon = new Date(dayOf('monday').getTime() + (base.getDay() === 1 ? 7 * 864e5 : 0)); days = Array.from({ length: 7 }, (_, i) => new Date(mon.getTime() + i * 864e5)); }
+    else if (/\bthis week\b/.test(low)) days = Array.from({ length: 7 - base.getDay() }, (_, i) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + i));
+    else { const parts = t.split(/,|\bor\b|\band\b/).map(x => dayOf(x)).filter(Boolean); days = parts; }
+    days = [...new Set(days.map(ymdOf))].sort(); if (!days.length) return null;
+    return { tool: 'create_date_poll', args: { days, title: titled(/\bfor (?:our |the |my )?([a-z][a-z' ]{2,40}?)(?: this| next| on|,|$)/i, 'When works?') } };
+  }
+  if (/squares/.test(low)) { const m = t.match(/\b([A-Za-z]{3,}(?: [A-Za-z]{3,})?) (?:vs\.?|v\.?|versus|and) ([A-Za-z]{3,}(?: [A-Za-z]{3,})?)\b/); return { tool: 'create_squares', args: { title: /super ?bowl/.test(low) ? 'Super Bowl squares' : 'Football squares', ...(m ? { topTeam: m[1], sideTeam: m[2] } : {}) } }; }
+  return null;
+};
+const GROUP_LABEL = { gift: '🎅 Secret Santa (names drawn, nobody sees the pairs, not even you)', potluck: '🍲 Potluck sign-up sheet', when: '📅 "When works?" poll', poll: '📅 "When works?" poll', split: '💸 Split the bill', tab: '💸 Split the bill', registry: '🎁 Gift registry', squares: '🏈 Football squares', golf: '⛳ Golf scorecard' };
+CONNECTOR_CATALOG.find(c => c.name === 'Group links').format = t => {
+  const s = String(t || ''); const urls = s.match(/https:\/\/150ct\.com\/[^\s)"]+/g); if (!urls) return '';
+  const guest = urls.find(u => !/#host=/.test(u)) || urls[0], host = urls.find(u => /#host=/.test(u));
+  const kind = (guest.match(/150ct\.com\/([a-z]+)/) || [])[1] || '';
+  return `${GROUP_LABEL[kind] || '🎁 Your link'} is ready:\n• Send this link to the group: ${guest}${host ? `\n• Your private host link (keep it to yourself, it lets you edit): ${host}` : ''}\nOMEGA only made the link. Nothing was sent to anyone.`;
 };
 CONNECTOR_CATALOG.find(c => c.name === 'OutfitMaker').guess = t => {
   const low = t.toLowerCase(), m = low.match(/\b(?:in|for) ((?:[a-z]+ ){0,2}[a-z]+)(?: (?:today|tomorrow|tonight))?[?.! ]*$/);
@@ -1739,6 +1805,7 @@ function systemPrompt(codeMode, hasLive) {
     f ? `Facts about ${name} (when ${name} asks about "my ...", answer with "your ..."):\n${f}` : '',
     l ? `Feedback ${name} gave you before (follow it):\n${l}` : '',
     (store.get('promptVariant', '') === 'b' ? 'Answer common-knowledge questions directly. If you really do not know something, say so instead of making it up.' : 'If you do not know something, say so instead of making it up.'),
+    !codeMode && toneNow ? toneNow : '',
     codeMode ? 'CODING MODE: write complete, working code in fenced code blocks with a language tag (```html, ```javascript, ```python). For a game, app, website or anything visual: for a NEW one, start with one line "Plan: " and 3 or 4 tiny steps (2 to 5 words each) separated by " · " (like "Plan: Draw the board · Tap to drop pieces · Check for 4 in a row · Score and restart"); for a change to an existing one, no plan. Then ONE short sentence, then ONE complete self-contained ```html file (all CSS and JavaScript inside it, no outside files or images). It is played on a phone: fill the screen, and make taps/touches work (touchstart) as well as clicks and keys. Keep it simple so it is finished and works. Safe and legal by default: never put API keys, tokens or passwords in the code (if it needs a key, add a small box where the user pastes it, saved only on their device), no Google Fonts (use system fonts), no trackers or analytics, never save passwords, no home-made credit card forms (link to a Stripe/PayPal checkout), a sign-up form gets an "I am 13 or older" checkbox and a one-line privacy note, and a subscription price shows how it renews and how to cancel right next to the button. Websites also get a <title>, a meta description, a viewport tag, one <h1> and clear headings. Do not explain the code after it, and do not tell the user to save it to a file or open it in a browser: OMEGA shows a Play button for it. For plain scripts, JavaScript runs in a worker (use console.log).' : '',
   ].filter(Boolean).join('\n\n');
 }
@@ -1791,6 +1858,11 @@ function searchPast(text) {
   return { text: notes.join('\n\n'), found: top.map(x => `"${clip(x.c.title || 'a chat', 34)}" (${when(x.c)})`), strong: !!top[0].hits && top[0].hits >= Math.min(3, terms.length) };
 }
 let pastNote = '', memPending = null; // what OMEGA found in your old chats for the message being answered
+// 3.30.0: a casual message ("yo whats the difference between...") gets a casual answer. The general rule alone wasn't enough: the free brain
+// still answered "yo" questions like a textbook, so the tone is named for this one message.
+const SLANG = /(^|[^\w'])(yo|bro|bruh|brah|dude|lol|lmao|lmfao|ngl|tbh|fr|frfr|lowkey|highkey|wanna|gonna|gotta|whats|wats|wat|u|ur|idk|nah|yea|yeah|ya|yall|y'all|bet|homie|fam|tryna|kinda|sorta|wassup|sup|aint|ain't|cuz|bc|rn|smh|deadass|fire|goated|mid)(?![\w'])/i;
+let toneNow = '';
+const toneFor = text => SLANG.test(String(text || '')) ? 'This message is casual, so answer like a friend texting back: open with the answer in everyday words and contractions (it\'s, you\'ll, don\'t), no textbook phrasing (generally, typically, it is important to, additionally). Light slang is fine if it fits. Keep every fact exact and keep the same clear structure.' : '';
 function memoryHint(text) {
   const past = pastNote ? `(From your past chats with me, in case it helps. Use it if the user is talking about it; do not mention chats that aren't relevant:\n${pastNote})\n\n` : '';
   return past + memoryHint0(text);
@@ -3070,7 +3142,7 @@ async function send(opts = {}) {
     if (/^(what'?s|whats|what is|what was|what'?s|do you know|do you remember|remember|you remember|tell me)\s+my name\b|^who am i\b|\bwhat(?:'?s| is| was) my name\b/i.test(text) && profile.name) { turn.text = `Your name is ${profile.name}.`; render(ui.ans, turn.text); return; }
     // "what can you do?": a real list of OMEGA's abilities (the brain itself doesn't know them)
     if (!att && /^(?:yo |hey |so |ok |omega,? )*(?:what can (?:you|omega) do|what (?:are|r) (?:your|omega'?s) (?:features|abilities|skills)|what do you do|how do i use (?:you|omega|this)|help|what can i (?:ask|do with) (?:you|omega|this))\??$/i.test(text.trim())) {
-      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, 🪂 Fortnite item shop and news, 📜 on this day in history and famous birthdays, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, 🚦 Is it down? (is Instagram, PSN or Discord down right now), 🎵 TikTok (live followers and newest videos of any public account), 🛫 Flight status (\"is AA100 on time\", \"LAX departures\"), and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\", \"run node app.js on my PC\" or \"open youtube.com in my browser on my PC and search lofi\" (a real browser window: I open pages, scroll, click, type and pick from dropdowns for you). I ask before every step, and saving, running, clicking or typing also asks \"Are you sure?\". OMEGA asks before every action.
+      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, 🪂 Fortnite item shop and news, 📜 on this day in history and famous birthdays, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, 🚦 Is it down? (is Instagram, PSN or Discord down right now), 🎵 TikTok (live followers and newest videos of any public account), 🛫 Flight status (\"is AA100 on time\", \"LAX departures\"), 🎁 Group links (\"make a secret santa for me, Mom, Dad and Ana\", potluck sheets, \"when works?\" polls, split the bill), and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\", \"run node app.js on my PC\" or \"open youtube.com in my browser on my PC and search lofi\" (a real browser window: I open pages, scroll, click, type and pick from dropdowns for you). I ask before every step, and saving, running, clicking or typing also asks \"Are you sure?\". OMEGA asks before every action.
 - **Browse**: say \"go to espn.com\" or paste a link and I read the page for you and show its pictures. Ask \"what's in the pictures on it?\" and I describe them.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Then just say what to change (\"make the button blue\"): I change only those lines and show you what changed, with Undo. Tap Download to save it. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
       render(ui.ans, turn.text); return;
     }
@@ -3130,7 +3202,7 @@ async function send(opts = {}) {
         if (!ok.length && res.length && tools.some(t => t[0] !== 'web')) live = 'LIVE INFO: the lookup failed just now (no internet or sources busy). Tell the user you could not get live info this time.';
       }
     }
-    pastNote = '';
+    pastNote = ''; toneNow = toneFor(text);
     if (!rem && !att && settings.pastChats !== false && chats.length > 1) {
       const cue = PAST_CUE.test(text);
       const found = (cue || /\b(my|our)\b/i.test(text)) ? searchPast(text) : null;
@@ -3261,7 +3333,7 @@ async function send(opts = {}) {
   } finally {
     if (turn.text && !stopFlag && lastHtml(turn.text) && settings.selfTest !== false && !window.__omegaNoSelfTest) { try { await testAndFix(ui, turn); } catch (e) { } }
     if (turn.text && !stopFlag && appBefore) { try { showChanges(ui, turn, appBefore); } catch (e) { } }
-    pastNote = '';
+    pastNote = ''; toneNow = '';
     if (turn.text && turn.memo) { const mm = document.createElement('div'); mm.className = 'hint memo'; mm.textContent = 'Memory updated: ' + turn.memo.join(' · '); ui.ans.after(mm); }
     if (turn.text) { chat.turns.push(turn); showSources(ui, turn.sources, turn.pics); showActs(ui, turn, text); if (spoken && !stopFlag && settings.voiceReply !== false) { const rb = ui.acts.querySelector('[data-a=read]'); if (rb) speak(turn.text, rb); } }
     else chat.turns.pop();
@@ -3272,9 +3344,13 @@ async function send(opts = {}) {
   }
 }
 // ---- smart memory (like ChatGPT and Claude): after you talk, a big brain decides what's worth remembering ----
+// 3.30.0: only ask the memory brain when the message says something about you ("my sister is Ana", "I run a business", "call me K").
+// Requests like "make me a game" or "help me with my homework" used to trigger a memory call too (and the next answer waited for it).
+const MEM_MOOD = /\b(?:i'?m|im|i am) (?:so |really |kinda |pretty |very |just |a bit |a little )?(?:tired|bored|hungry|sleepy|good|great|fine|ok|okay|done|back|here|sorry|confused|sad|mad|happy|excited|lost|stuck|curious|wondering|not sure|busy|chilling|chillin|in|on it|ready|asking)\b/gi;
+const MEM_SELF = /\b(?:remember|forget|call me|my name|i'?m|im|i am|i live|i work|i'?ve|i have|i got|i just|i (?:like|love|hate|prefer|can'?t stand|don'?t like|enjoy|own|run|drive|play|study|go to|teach|coach|need you|want you|always|never|usually|plan|was born)|we(?:'re| are| have| live| just| got| moved| move)|my (?:[\w']+ ){0,2}(?:is|are|was|turns|named|called|just|has|lives|works|goes)|our (?:[\w']+ ){0,2}(?:is|are|was|turns|named)|i (?:want|wanna|hope|plan|need|am going|'m going) to (?:learn|start|get|become|move|buy|build|lose|save|quit|open|launch|finish|go back)|my (?:goal|dream|plan))\b/i;
+const memWorthy = text => { const t = String(text || '').replace(/[’]/g, "'"); if (/\?\s*$/.test(t) && !/[.!]\s+\S/.test(t) && !/\b(remember|forget)\b/i.test(t)) return false; return MEM_SELF.test(t.replace(MEM_MOOD, ' ')) || /\b[Mm]y [a-z]+ [A-Z][a-z]{2,}\b/.test(t); };
 async function smartMemory(text, turn, ui) {
-  if (text.split(/\s+/).length < 4 || !/\b(i|i'm|im|i've|my|me|mine|we|our|us|forget|remember)\b/i.test(text)) return; // nothing about you in it
-  if (/\?\s*$/.test(text) && !/[.!]\s+\S/.test(text) && !/\b(remember|forget)\b/i.test(text)) return; // just a question: nothing new to keep
+  if (!memWorthy(text)) return; // nothing about you in it (a question, a request or a passing mood): no memory call
   const name = profile.name || 'the user';
   const sys = `You manage long-term memory for ${name}'s personal AI assistant, OMEGA. Read ${name}'s latest message and decide what, if anything, is worth remembering for FUTURE chats.
 SAVE only lasting things ${name} said about themselves or their life: name, age, job, school, where they live, people in their life (and their names), pets, ongoing projects and businesses, goals, plans with dates, strong likes and dislikes, and how they want OMEGA to talk or act. Also save anything they clearly ask you to remember.
