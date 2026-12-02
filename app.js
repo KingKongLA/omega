@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.30.0';
+const VERSION = '3.30.1';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -1182,7 +1182,7 @@ const CONNECTOR_CATALOG = [
   { name: 'Is it down?', icon: '🚦', url: 'https://whatsdownnow.com/mcp', desc: 'Is it down? Live status of 280 apps, games and sites (Instagram, TikTok, Discord, PlayStation, Xbox, Fortnite, ChatGPT, banks…) from their official status pages, a live check and user reports', when: { test: t => DOWN_WHEN.test(t) && !!downName(t) }, direct: true, hide: /alert|report_issue|request_service|check_stack/, max: 4000 },
   { name: 'TikTok', icon: '🎵', url: 'https://viewoo.co/api/mcp', desc: 'Live TikTok numbers: any public account\'s followers, likes and bio, its newest videos with views, and its stories (read-only, no TikTok login)', when: { test: t => TIKTOK_WHEN.test(t) && !DOWN_WHEN.test(t) && !TIKTOK_MAKE.test(t) }, direct: true, hide: /resolve_url/, max: 5000 },
   { name: 'Flight status', icon: '🛫', url: 'https://www.airportia.com/mcp', desc: 'Is my flight on time? Live status of any flight by its number (gate, terminal, delays, where the plane is now) and live departures and arrivals boards for any airport (Airportia)', when: FLIGHT_WHEN, direct: true, hide: /^search$/, max: 5000 },
-  { name: 'Group links', icon: '🎁', url: 'https://150ct.com/mcp', desc: 'Makes free share links, no sign-up: Secret Santa name draw, potluck sign-up sheet, "when works?" date poll, split the bill, gift registry, football squares, golf scorecard (150ct.com). It only makes the link, you send it', when: GROUP_WHEN, direct: true, hide: /cups_to_grams|compare_time_zones/, max: 3000 },
+  { name: 'Group links', icon: '🎁', url: 'https://150ct.com/mcp', desc: 'Makes free share links, no sign-up: Secret Santa name draw, potluck sign-up sheet, "when works?" date poll, split the bill, gift registry, football squares, golf scorecard (150ct.com). It only makes the link, you send it', when: GROUP_WHEN, direct: true, final: true, hide: /cups_to_grams|compare_time_zones/, max: 3000 },
   { name: 'My PC', icon: '💻', url: '', bridge: true, needsKey: 'Start OMEGA Bridge on your Windows PC (free helper, see the guide in OMEGA\'s GitHub, folder bridge). Then scan the QR code it shows with your iPhone camera, or paste its pairing link here.', desc: 'OMEGA Bridge: look at files and the screen on your PC, save files, run commands and use a real browser there (open, click, type), only when you tap Allow (changes also ask "Are you sure?")' },
   { name: 'Zapier', icon: '⚡', url: '', needsKey: 'Go to mcp.zapier.com, make your MCP server, copy its address and paste it in the address box', desc: 'Connect 8,000+ apps (Gmail, Sheets, Calendar…) through your Zapier account', manual: true },
 ];
@@ -1326,12 +1326,13 @@ CONNECTOR_CATALOG.find(c => c.name === 'Group links').guess = t => { // straight
   if (/squares/.test(low)) { const m = t.match(/\b([A-Za-z]{3,}(?: [A-Za-z]{3,})?) (?:vs\.?|v\.?|versus|and) ([A-Za-z]{3,}(?: [A-Za-z]{3,})?)\b/); return { tool: 'create_squares', args: { title: /super ?bowl/.test(low) ? 'Super Bowl squares' : 'Football squares', ...(m ? { topTeam: m[1], sideTeam: m[2] } : {}) } }; }
   return null;
 };
-const GROUP_LABEL = { gift: '🎅 Secret Santa (names drawn, nobody sees the pairs, not even you)', potluck: '🍲 Potluck sign-up sheet', when: '📅 "When works?" poll', poll: '📅 "When works?" poll', split: '💸 Split the bill', tab: '💸 Split the bill', registry: '🎁 Gift registry', squares: '🏈 Football squares', golf: '⛳ Golf scorecard' };
+const GROUP_LABEL = { gift: ['Secret Santa', ' The names are already drawn, and nobody sees who got who, not even you: each person taps their own name to see theirs.'], potluck: ['potluck sign-up sheet', ' Guests tap the dishes they\'ll bring, so nothing doubles up.'], when: ['"When works?" poll', ' Everyone taps the days they\'re free and the best day shows on top.'], poll: ['"When works?" poll', ''], split: ['split-the-bill tab', ' Everyone adds what they paid and it shows who owes who.'], tab: ['split-the-bill tab', ''], registry: ['gift registry', ' Guests tap a gift to claim it, so nothing is bought twice.'], squares: ['football squares grid', ' Guests tap their own squares.'], golf: ['golf scorecard', ''] };
 CONNECTOR_CATALOG.find(c => c.name === 'Group links').format = t => {
   const s = String(t || ''); const urls = s.match(/https:\/\/150ct\.com\/[^\s)"]+/g); if (!urls) return '';
   const guest = urls.find(u => !/#host=/.test(u)) || urls[0], host = urls.find(u => /#host=/.test(u));
   const kind = (guest.match(/150ct\.com\/([a-z]+)/) || [])[1] || '';
-  return `${GROUP_LABEL[kind] || '🎁 Your link'} is ready:\n• Send this link to the group: ${guest}${host ? `\n• Your private host link (keep it to yourself, it lets you edit): ${host}` : ''}\nOMEGA only made the link. Nothing was sent to anyone.`;
+  const [what, how] = GROUP_LABEL[kind] || ['link', ''];
+  return `Your **${what}** is ready.${how}\n\n- **Send this to the group:** ${guest}${host ? `\n- **Your private host link** (keep it to yourself, it lets you edit): ${host}` : ''}\n\nI only made the link. Nothing was sent to anyone.`;
 };
 CONNECTOR_CATALOG.find(c => c.name === 'OutfitMaker').guess = t => {
   const low = t.toLowerCase(), m = low.match(/\b(?:in|for) ((?:[a-z]+ ){0,2}[a-z]+)(?: (?:today|tomorrow|tonight))?[?.! ]*$/);
@@ -1453,7 +1454,7 @@ function catalogTools(text, qtext) {
 async function routedTools(text, qtext, ui) {
   const P = plugSettings(), cands = [];
   for (const p of P.custom) cands.push({ id: 'p:' + p.id, label: p.name, line: `${p.name}: ${p.desc || 'no description'} | args {"q":"search words"}`, run: a => runCustom(p, a.q || cleanQuery(qtext)) });
-  for (const c of P.conn.filter(c => !c.web && !c.bridge)) for (const t of (c.tools || []).filter(t => !(connOf(c).hide && connOf(c).hide.test(t.name)))) cands.push({ id: `c:${c.id}:${t.name}`, label: `${c.name} (${t.name})`, when: connOf(c).when, line: `${c.name} → ${t.name}: ${t.description} | ${JSON.stringify(shortSchema(t.schema))}`, run: async a0 => { const sc = t.schema || {}, d = Object.entries(connOf(c).defaults || {}).filter(([k]) => sc.additionalProperties !== false || k in (sc.properties || {})); const a = Object.assign(Object.fromEntries(d), a0); /* strict tools refuse extra fields */ const raw = await mcpCall(c, t.name, a); let plain = ''; try { plain = connOf(c).format ? connOf(c).format(raw) : ''; } catch (_) { } return ({ label: c.name, text: `${c.name.toUpperCase()} CONNECTOR, tool ${t.name}:\n` + clip(raw, connOf(c).max || 6000), plain: plain || undefined, sources: [{ title: c.name, url: c.url.replace(/\/mcp\/?$/, '') }] }); } });
+  for (const c of P.conn.filter(c => !c.web && !c.bridge)) for (const t of (c.tools || []).filter(t => !(connOf(c).hide && connOf(c).hide.test(t.name)))) cands.push({ id: `c:${c.id}:${t.name}`, label: `${c.name} (${t.name})`, when: connOf(c).when, line: `${c.name} → ${t.name}: ${t.description} | ${JSON.stringify(shortSchema(t.schema))}`, run: async a0 => { const sc = t.schema || {}, d = Object.entries(connOf(c).defaults || {}).filter(([k]) => sc.additionalProperties !== false || k in (sc.properties || {})); const a = Object.assign(Object.fromEntries(d), a0); /* strict tools refuse extra fields */ const raw = await mcpCall(c, t.name, a); let plain = ''; try { plain = connOf(c).format ? connOf(c).format(raw) : ''; } catch (_) { } return ({ label: c.name, text: `${c.name.toUpperCase()} CONNECTOR, tool ${t.name}:\n` + clip(raw, connOf(c).max || 6000), plain: plain || undefined, ...(connOf(c).final && plain ? { answer: plain, final: true } : {}), sources: [{ title: c.name, url: c.url.replace(/\/mcp\/?$/, '') }] }); } });
   if (!cands.length) return [];
   // only ask the brain when the message actually sounds like one of these tools (fast: most messages skip this)
   const words = new Set((text.toLowerCase().match(/[a-z0-9][a-z0-9_-]{2,}/g) || []).filter(w => !PAST_STOP.has(w) && !STOPW.has(w)));
@@ -3194,6 +3195,8 @@ async function send(opts = {}) {
         liveShown = ok.map(r => r.plain || r.text).join('\n\n');
         const cards = ok.filter(r => r.plain).map(r => r.plain);
         if (cards.length) { turn.live = cards.join('\n\n'); ui.live.textContent = turn.live; ui.live.hidden = false; }
+        const fin = ok.find(r => r.final && r.answer); // 3.30.0: a connector that MADE something (a Secret Santa link): show exactly what it made, no brain retelling it (the brain once invented "who got who")
+        if (fin) { ui.work.hidden = true; ui.live.hidden = true; turn.live = ''; turn.text = fin.answer; render(ui.ans, turn.text); return; }
         if (tools.length === 1 && tools[0][0] === 'time' && ok[0] && ok[0].answer && text.split(/\s+/).length <= 14) {
           ui.work.hidden = true; ui.live.hidden = true; turn.live = ''; turn.text = ok[0].answer; render(ui.ans, turn.text); return;
         }
