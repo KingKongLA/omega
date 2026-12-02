@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.34.0';
+const VERSION = '3.34.1';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -543,7 +543,7 @@ const WATCH_TIMEY = /\b(\d+ ?(s|sec|secs|seconds?|m|mins?|minutes?|h|hrs?|hours?
 function watchLines(body) { // the page's real lines (text of links kept, addresses dropped), without clocks / "5 min ago" lines that change every visit
   const out = new Map();
   for (let l of String(body || '').split('\n')) {
-    l = l.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_#>`|]+/g, ' ').replace(/^\s*([-+•]|\d+[.)])\s+/, '').replace(/\s+/g, ' ').trim();
+    l = l.replace(/\[picture:[^\]]*\]/gi, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[\s*\]|\(\s*\)/g, '').replace(/[*_#>`|]+/g, ' ').replace(/^\s*([-+•]|\d+[.)])\s+/, '').replace(/\s+/g, ' ').trim();
     if (l.length < 20 || WATCH_TIMEY.test(l)) continue;
     const k = watchHash(l.toLowerCase().replace(/[^a-z0-9$%.,]+/g, ' ').trim()); if (!out.has(k)) out.set(k, l);
   }
