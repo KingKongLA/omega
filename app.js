@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.33.0';
+const VERSION = '3.34.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -501,21 +501,132 @@ function pageClean(md) {
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (x, a, u) => { u = u.replace(/[?#].*$/, ''); return u.length > 90 ? a : `[${a}](${u})`; })
     .replace(/\[\]\([^)]*\)/g, '').replace(/^\s*(\* \* \*|---+|advertisement|site search|search|back|explore)\s*$/gim, '').replace(/^(#{1,6}) (featured|highlights|suggested searches)\s*$/gim, '').replace(/\n{3,}/g, '\n\n').trim();
 }
-async function toolRead(url) {
-  const hit = pageCache.get(url); if (hit && Date.now() - hit.t < PAGE_TTL) return { ...hit.v, cached: true };
-  let t; // ask for the picture list too; if that extra ask is ever refused, read the page the plain way
-  try { t = await fetchOnce('https://r.jina.ai/' + url, { type: 'text', ms: 20000, headers: { 'X-With-Images-Summary': 'true' } }); }
-  catch (e) { if (/^HTTP 4/.test(e.message) || stopFlag) throw e; t = await fetchT('https://r.jina.ai/' + url, { type: 'text', ms: 20000 }); }
-  let md = t.split('Markdown Content:').pop();
+// 3.34.0: read pages with Jina's fast "direct" engine first (no browser start: real pages 3.3 s → 0.7 s, 14.6 s → 2.0 s) and only
+// re-read with the full browser engine when the fast read came back thin (pages that build themselves with JavaScript, like ESPN or IMDb)
+const pageParts = t => {
+  let md = String(t).split('Markdown Content:').pop();
   const k = md.search(/\n\s*Images:\s*\n/); const imgPart = k >= 0 ? md.slice(k) : '';
   if (k >= 0) md = md.slice(0, k);
+  const body0 = md.replace(/!\[([^\]]*)\]\([^)]*\)/g, (x, a) => picAlt(a) ? `[picture: ${clip(picAlt(a), 80)}]` : '');
+  return { md, imgPart, body: pageClean(body0) };
+};
+// the fast read got only an empty shell: no title, "JavaScript is disabled / verify you're not a robot", an error, or next to no text
+const pageShell = (t, p) => p.body.length < 120 || (p.body.length < 1500 && (/^Title:\s*$/m.test(String(t).split('Markdown Content:')[0]) || /\b(enable javascript|javascript is (disabled|required)|not a robot|captcha|just a moment|checking your browser|returned error \d{3}|access denied|please wait|loading\.\.\.)/i.test(p.body + String(t).split('Markdown Content:')[0])));
+async function toolRead(url, o = {}) {
+  const hit = !o.fresh && pageCache.get(url); if (hit && Date.now() - hit.t < PAGE_TTL) return { ...hit.v, cached: true };
+  let t, p = null; // ask for the picture list too; if that extra ask is ever refused, read the page the plain way
+  try { t = await fetchOnce('https://r.jina.ai/' + url, { type: 'text', ms: 12000, headers: { 'X-With-Images-Summary': 'true', 'X-Engine': 'direct' } }); p = pageParts(t); if (pageShell(t, p)) p.shell = true; }
+  catch (e) { if (/^HTTP 4/.test(e.message) || stopFlag) throw e; }
+  if (!p || p.shell) {
+    try { t = await fetchOnce('https://r.jina.ai/' + url, { type: 'text', ms: 20000, headers: { 'X-With-Images-Summary': 'true' } }); }
+    catch (e) { if (/^HTTP 4/.test(e.message) || stopFlag) { if (p) t = null; else throw e; } else t = await fetchT('https://r.jina.ai/' + url, { type: 'text', ms: 20000 }).catch(e2 => { if (p) return null; throw e2; }); }
+    if (t != null) { const q = pageParts(t); if (!p || q.body.length >= p.body.length) p = q; }
+  }
+  const { md, imgPart, body } = p;
   const images = pagePictures(imgPart + '\n' + md);
-  const body0 = md.replace(/!\[([^\]]*)\]\([^)]*\)/g, (x, a) => picAlt(a) ? `[picture: ${clip(picAlt(a), 80)}]` : ''); const body = pageClean(body0);
   const pics = images.length ? `\n\nPICTURES ON THE PAGE (${images.length}, with the captions the site gave them):\n` + images.map((p, i) => `${i + 1}. ${p.alt || '(no caption)'}`).join('\n') : '';
-  const v = { label: 'Page', text: `PAGE CONTENT of ${url} (read just now):\n` + clip(body, 4500) + pics, sources: [{ title: url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40), url }], images, url };
+  const v = { label: 'Page', text: `PAGE CONTENT of ${url} (read just now):\n` + clip(body, 4500) + pics, sources: [{ title: url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40), url }], images, url, body: clip(body, 30000) };
   pageCache.set(url, { t: Date.now(), v }); if (pageCache.size > 20) pageCache.delete(pageCache.keys().next().value);
   return v;
 }
+// 3.34.0: Watch a page (like a page monitor): "watch nasa.gov and tell me when it changes", "tell me when 'in stock' shows up on
+// <link>". OMEGA asks first, then re-reads the page every N minutes while OMEGA is open (and right when you open it again) and
+// posts in the chat what's new. iPhone pauses web apps in the background, so nothing runs while OMEGA is closed. Free (Jina Reader).
+const WATCH_DOMAIN = /\b((?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|app|gov|edu|co|ai|tv|news|us|uk|ca|me|gg|info|fm|shop|store)(?:\/[^\s,;!?)"']*)?)(?=\.?(?:[\s,;!?)"']|$))/i;
+const WATCH_WHEN = /\b(watch|keep (an )?eye on|monitor|keep checking|check (it |back |again )?(every|each))\b[\s\S]{0,80}\b(tell|let|notify|ping|alert|text|message) me\b|\b((tell|let|notify|ping|alert) me( know)?|lmk) (when|if|once|as soon as)\b[\s\S]{0,140}\b(changes?|changed|updates?|updated|goes live|is live|in stock|available|drops?|posts?|shows? up|appears?|says?|mentions?|is out)\b|^(?:please |hey |yo |ok |omega,? )*(?:can you |could you )?(watch|monitor|keep an eye on|keep checking) (this |that |the )?(page|site|website|link|https?:|[a-z0-9-]+\.[a-z]{2,})/i;
+const WATCH_STOP = /\b(stop|quit|cancel|don'?t|no more|turn off|end|remove)\b[\s\S]{0,20}\b(watching|monitoring|checking|tracking|page watch(es)?|keeping an eye)\b|\bunwatch\b/i;
+const WATCH_LIST = /\b(what|which)\b[\s\S]{0,20}\b(pages?|sites?|websites?|links?)\b[\s\S]{0,30}\b(are you|you'?re|r u|you are|r you) (watching|monitoring|checking|keeping an eye on)\b|^(?:show |list )?(my |the )?(page )?watch ?(es|list)\??$/i;
+let watches = store.get('watches', []);
+const watchSave = () => { store.set('watches', watches); try { renderWatches(); } catch (e) { } };
+const watchHash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
+const WATCH_TIMEY = /\b(\d+ ?(s|sec|secs|seconds?|m|mins?|minutes?|h|hrs?|hours?) ago|just now|updated|last updated|as of|copyright|©|all rights reserved|cookies?|advertisement)\b|^\W*\d{1,2}:\d\d/i;
+function watchLines(body) { // the page's real lines (text of links kept, addresses dropped), without clocks / "5 min ago" lines that change every visit
+  const out = new Map();
+  for (let l of String(body || '').split('\n')) {
+    l = l.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_#>`|]+/g, ' ').replace(/^\s*([-+•]|\d+[.)])\s+/, '').replace(/\s+/g, ' ').trim();
+    if (l.length < 20 || WATCH_TIMEY.test(l)) continue;
+    const k = watchHash(l.toLowerCase().replace(/[^a-z0-9$%.,]+/g, ' ').trim()); if (!out.has(k)) out.set(k, l);
+  }
+  return out;
+}
+function watchWord(t) { // what to wait for: 'in stock', or words in quotes, or "when it says X"
+  const q = t.match(/["“”‘’']([^"“”‘’']{2,40})["“”‘’']/); if (q && !/^(s|re|ll|ve|d|m|t)\b/i.test(q[1])) return q[1].trim();
+  if (/\b(back )?in stock\b/i.test(t)) return 'in stock';
+  const m = t.match(/\b(?:says|mentions|shows|has|lists)\s+([a-z0-9$][\w$ .-]{1,30}?)(?=[?.!,]|\s+(?:on|at|in)\b|$)/i); return m && !/^(something|anything|new|changes?|updates?|up)$/i.test(m[1].trim()) ? m[1].trim() : '';
+}
+function watchEvery(t) { const m = t.match(/\bevery\s+(\d{1,4}|an?|one)?\s*(min(?:ute)?s?|m|h(?:ou)?rs?|hours?|h|days?)\b/i); if (!m) return 30; const n = /^(a|an|one)?$/i.test(m[1] || '') ? 1 : +m[1]; const mins = /^h/i.test(m[2]) ? n * 60 : /^d/i.test(m[2]) ? n * 1440 : n; return Math.max(5, Math.min(1440, mins)); }
+const everyTxt = m => m % 1440 === 0 ? (m === 1440 ? 'once a day' : `every ${m / 1440} days`) : m % 60 === 0 ? (m === 60 ? 'every hour' : `every ${m / 60} hours`) : `every ${m} min`;
+const watchURL = t => siteURL(t) || ((t.match(WATCH_DOMAIN) || [])[1] ? 'https://' + t.match(WATCH_DOMAIN)[1].replace(/[.]+$/, '') : '') || (/\b(this|that|the|same) (page|site|website|link)\b|\b(it|there)\b/i.test(t) && chat && chat.lastPage) || '';
+async function watchCommand(text, ui, turn) { // returns true when it handled the message
+  const say = s => { turn.text = s; render(ui.ans, s); };
+  if (WATCH_LIST.test(text)) { say(watches.length ? `I'm watching ${watches.length === 1 ? 'this page' : 'these pages'} for you:\n\n` + watches.map(w => `- **${hostOf(w.url)}**${w.word ? ` for "${w.word}"` : ''}, ${everyTxt(w.every)}${w.last ? ` (last checked ${new Date(w.last).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })})` : ''}`).join('\n') + '\n\nSay "stop watching" and the site to stop one.' : "I'm not watching any pages right now. Try \"watch nasa.gov and tell me when it changes\"."); return true; }
+  if (WATCH_STOP.test(text)) {
+    const u = watchURL(text), h = u && hostOf(u), pagey = /\b(pages?|sites?|websites?|links?|watch(es)?)\b/i.test(text) || !!h;
+    const bare = /\b(stop|quit|cancel|end) (watching|monitoring|checking)( (it|that|this|them|those)( (page|site|website|one)s?)?| the (page|site|website)s?)?[.!]*$/i.test(text.trim());
+    const all = /\b(all|every|everything)\b/i.test(text) && (pagey || /\b(watching|monitoring)\b/i.test(text));
+    if (!pagey && !bare && !all) return false; // "stop watching tv so late": not about OMEGA's page watches
+    if (!watches.length) { say("I'm not watching any pages right now."); return true; }
+    const hit = h ? watches.filter(w => hostOf(w.url) === h || w.url === u) : all || (bare && watches.length === 1) ? watches.slice() : [];
+    if (!hit.length) { say(h ? `I'm not watching ${h}. I'm watching: ${watches.map(w => hostOf(w.url)).join(', ')}.` : `Which one? I'm watching: ${watches.map(w => hostOf(w.url)).join(', ')}. Say "stop watching ${hostOf(watches[0].url)}" or "stop watching all".`); return true; }
+    watches = watches.filter(w => !hit.includes(w)); watchSave();
+    say(`Done, I stopped watching ${hit.map(w => '**' + hostOf(w.url) + '**').join(', ')}.`); return true;
+  }
+  if (!WATCH_WHEN.test(text)) return false;
+  const url = watchURL(text); if (!url) return false; // no page named: let the brain answer (it may ask which page)
+  if (/youtu\.?be|vimeo\.com|tiktok\.com\/@[^/]+\/video/i.test(url) && !/\b(chang|updat|tell|let|notify|alert|ping)/i.test(text)) return false; // "watch this video": not a page watch
+  const host = hostOf(url) || url, word = watchWord(text.replace(url, '').replace(host, '')), every = watchEvery(text);
+  if (watches.length >= 10 && !watches.some(w => w.url === url)) { say("I'm already watching 10 pages, that's my limit. Say \"what pages are you watching\" and stop one first."); return true; }
+  ui.work.hidden = false; ui.wt.textContent = 'Setting up a page watch';
+  const ok = await askPermission(ui, { key: 'watch:' + host, title: `watch ${host} for changes`, detail: `I'll read ${url} ${everyTxt(every)} while OMEGA is open (and right when you open it again), and tell you here when ${word ? `"${word}" shows up` : 'something new shows up'}. I only read it: nothing is clicked or sent.` });
+  if (ok === 'deny') { ui.work.hidden = true; say(`OK, I won't watch ${host}.`); return true; }
+  const w = { id: 'w' + Date.now(), url, word, every, t: Date.now(), last: 0, seen: [], had: false, chat: chat && chat.id };
+  watches = watches.filter(x => x.url !== url); watches.push(w);
+  step(ui, `🌐 Reading ${host}`);
+  let first = '';
+  try { const pg = await toolRead(url, { fresh: true }); const L = watchLines(pg.body); w.seen = [...L.keys()].slice(0, 400); w.had = !!word && pg.body.toLowerCase().includes(word.toLowerCase()); w.last = Date.now(); first = [...L.values()].find(l => l.length > 30 && !/^(title|url source|published time|markdown content):/i.test(l)) || ''; }
+  catch (e) { w.fails = 1; }
+  watchSave(); ui.work.hidden = true;
+  const now = word ? (w.last ? (w.had ? `Right now the page already says "${word}", so I'll tell you if it goes away and comes back.` : `Right now it doesn't say "${word}".`) : '') : first ? `Right now the top of the page says: "${clip(first, 140)}"` : '';
+  say(`👀 Watching **${host}** ${everyTxt(every)}. I'll tell you here when ${word ? `"${word}" shows up` : 'something new shows up'}.${w.last ? '' : "\n\nI couldn't read it just now, so I'll try again on the next check."}${now ? '\n\n' + now : ''}\n\nHeads-up: I can only check while OMEGA is open (your iPhone pauses web apps in the background), and I check right away when you open it again. Say "stop watching ${host}" to stop.`);
+  return true;
+}
+function watchPost(w, text) { // a new message from OMEGA in the chat the watch was made in (or the open one)
+  const c = chats.find(x => x.id === w.chat) || chat;
+  const turn = { role: 'assistant', text, watch: true };
+  if (c && chat && c.id === chat.id && !busy) { chat.turns.push(turn); const ui = addBot(); render(ui.ans, text); ui.ans.querySelectorAll('.typing').forEach(x => x.remove()); toBottom(); saveChats(); }
+  else if (c) { c.turns.push(turn); c.u = Date.now(); store.set('chats', chats); renderChats(); }
+  else { chat = { id: 'c' + Date.now(), title: 'Page watch: ' + hostOf(w.url), turns: [turn], t: Date.now() }; w.chat = chat.id; col.innerHTML = ''; $('#title').textContent = chat.title; const ui = addBot(); render(ui.ans, text); saveChats(); }
+  watchUnread++; try { if (document.hidden) document.title = `(${watchUnread}) OMEGA`; if (navigator.setAppBadge) navigator.setAppBadge(watchUnread).catch(() => { }); } catch (e) { }
+}
+let watchUnread = 0, watchRunning = false;
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { watchUnread = 0; document.title = 'OMEGA'; try { navigator.clearAppBadge && navigator.clearAppBadge().catch(() => { }); } catch (e) { } setTimeout(watchTick, 2500); } });
+async function watchCheck(w) {
+  const pg = await toolRead(w.url, { fresh: true }); const L = watchLines(pg.body); w.last = Date.now(); w.fails = 0;
+  const seen = new Set(w.seen || []), fresh = [...L.entries()].filter(([k]) => !seen.has(k)).map(([, v]) => v);
+  w.seen = [...new Set([...L.keys(), ...(w.seen || [])])].slice(0, 600); // remember old lines too, so a line that comes and goes (rotating ads) only counts once
+  const host = hostOf(w.url);
+  if (w.word) {
+    const low = pg.body.toLowerCase(), has = low.includes(w.word.toLowerCase());
+    if (has && !w.had) { const ctx = [...L.values()].find(l => l.toLowerCase().includes(w.word.toLowerCase())) || ''; watchPost(w, `👀 **"${w.word}" just showed up on ${host}**${ctx ? `\n\n> ${clip(ctx, 200)}` : ''}\n\n[Open ${host}](${w.url}) · I'm still watching ${everyTxt(w.every)}. Say "stop watching ${host}" to stop.`); }
+    w.had = has; return;
+  }
+  const news = fresh.filter(l => l.length >= 30 && !/^(title|url source|published time|markdown content):/i.test(l));
+  if (seen.size && news.length) watchPost(w, `👀 **${host} changed** (checked ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })})\n\nNew on the page:\n` + news.slice(0, 5).map(l => '- ' + clip(l, 160)).join('\n') + (news.length > 5 ? `\n- …and ${news.length - 5} more` : '') + `\n\n[Open ${host}](${w.url}) · still watching ${everyTxt(w.every)}. Say "stop watching ${host}" to stop.`);
+}
+async function watchTick() { // one due page per tick, only while OMEGA is open, online and not answering
+  if (watchRunning || busy || document.hidden || navigator.onLine === false || !watches.length) return;
+  const now = Date.now(), w = watches.filter(w => now - (w.last || 0) >= w.every * 6e4 * (w.fails ? Math.min(4, 1 + w.fails) : 1) / (w.last ? 1 : 6)).sort((a, b) => (a.last || 0) - (b.last || 0))[0]; if (!w) return;
+  watchRunning = true;
+  try { await watchCheck(w); } catch (e) { w.last = Date.now(); w.fails = (w.fails || 0) + 1; }
+  finally { watchRunning = false; watchSave(); }
+}
+setInterval(watchTick, 60000); setTimeout(watchTick, 8000);
+window.__omegaWatch = { tick: watchTick, list: () => watches };
+function renderWatches() {
+  const el = $('#watchList'); if (!el) return;
+  el.innerHTML = watches.length ? watches.map(w => `<div class="plugrow"><span class="ptx"><b>${esc(hostOf(w.url))}</b><span>${w.word ? `waiting for "${esc(w.word)}", ` : ''}${esc(everyTxt(w.every))}${w.last ? ', last checked ' + esc(new Date(w.last).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) : ''}</span></span><button type="button" data-unwatch="${esc(w.id)}">Stop</button></div>`).join('') : '<p class="hint">No pages yet. Say "watch nasa.gov and tell me when it changes".</p>';
+}
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-unwatch]'); if (!b) return; watches = watches.filter(w => w.id !== b.dataset.unwatch); watchSave(); });
 // look at the pictures for real: a key that can see describes them; otherwise the site's own captions
 const PAGE_FOLLOW = /\b(that|the|this|same) (page|site|website|article)\b|\bon (it|there)\b|\b(the|those|its|their) (pictures?|images?|photos?|pics?)\b/i;
 const PIC_ASK = /\b(pictures?|images?|photos?|pics?|screenshots?|thumbnails?|what does it look like|show me)\b/i;
@@ -1213,6 +1324,11 @@ function namesOf(t) {
 const FLIGHT_WHEN = { test: t => FLIGHT_CTX.test(t) && !/\b(cheap(est)?|price|cost|how much|book(ing)?|deals?|tickets?|fares?|airfare)\b/i.test(t) && (!!flightNo(t) || (BOARD_RE.test(t) && !!airportOf(t))) };
 // 3.32.0: Turbulence (Sorapuff, free, no key): "will my flight LAX to JFK tomorrow at 9am be bumpy", "turbulence to Miami on Friday"
 // NOAA GFS clear-air turbulence index + live SIGMET warnings, by phase of flight, up to 3 days ahead.
+// 3.34.0: PC error fixes (PlainError, free, no key): paste a Windows, PC game or app error ("0x80070005", "event id 41", "Easy
+// Anti-Cheat is not installed", "VCRUNTIME140.dll was not found", a blue screen stop code) and get the likely cause + safe-first fix steps
+const ERR_CODE = /\b0x[0-9a-f]{6,8}\b|\bevent ?id:? ?#?\d{1,5}\b|\b(blue ?screen( of death)?|bsod|stop ?code|kernel-?power|easy ?anti-?cheat|battleye|vanguard (error|not|isn'?t|won'?t|requires|needs|failed|is (blocking|not))|van[ :-]?\d{1,4}|dxgi_error\w*|(is )?not recognized as an internal or external command|side-by-side configuration|entry point not found|access (is )?denied|missing (a )?\.?dll|(was )?not found\.? reinstalling the program|failed to (initiali[sz]e|launch)|out of video memory|unreal (engine )?(is exiting|crash)|d3d(11|12)?[ -]?(error|device|crash)|error code:? ?[a-z]{0,4}-?\d{2,}[a-z0-9-]*)\b|\b[\w-]+\.(dll|sys|exe) (is |was )?(missing|not found|crash|error|stopped)|\b(missing|cannot find|can'?t find|couldn'?t find)\b[^.?!]{0,40}\b[\w-]+\.dll\b/i;
+const ERR_CAPS = /\b[A-Z][A-Z0-9]+(?:_[A-Z0-9]+){2,}\b/; // blue screen names like IRQL_NOT_LESS_OR_EQUAL, CRITICAL_PROCESS_DIED
+const ERR_WHEN = { test: t => (ERR_CODE.test(t) || (ERR_CAPS.test(t) && !/```|\b(const|let|var|def|function|import|#define)\b/.test(t))) && !/```/.test(t) && t.length < 2500 && !(typeof DOWN_WHEN !== 'undefined' && DOWN_WHEN.test(t)) && !/\b(what (is|does) (a |an )?(dll|bsod|blue screen)\b|history of|story|poem|song|joke|caption)\b/i.test(t) && !(document.querySelector('#codeChip') && document.querySelector('#codeChip').getAttribute('aria-pressed') === 'true') };
 const TURB_WHEN = { test: t => (/\bturbulen(ce|t)\b|\bbumpy\b[\s\S]{0,40}\b(flights?|plane|ride|trip|air)\b|\b(flights?|plane)\b[\s\S]{0,60}\bbumpy\b|\bbumps?\b[\s\S]{0,25}\b(flights?|plane)\b|\bsmooth (flight|ride)\b[\s\S]{0,40}\b(to|from)\b/i.test(t) || (/\b(bumpy|bumps|smooth)\b/i.test(t) && !!flightNo(t))) && !/\b(what (causes|is|are)|why (is|are|do|does|did)|how (does|do|bad|dangerous|common)|is turbulence (dangerous|safe|bad|normal|scary)|scared|afraid|anxious|nervous about|tips?|explain|meaning|define|story|poem|song|caption|joke|in (a|my) (relationship|life))\b/i.test(t) };
 const AIRPORT_CITY = { 'los angeles': 'LAX', la: 'LAX', 'new york': 'JFK', nyc: 'JFK', ny: 'JFK', chicago: 'ORD', miami: 'MIA', 'las vegas': 'LAS', vegas: 'LAS', 'san francisco': 'SFO', sf: 'SFO', seattle: 'SEA', dallas: 'DFW', atlanta: 'ATL', denver: 'DEN', boston: 'BOS', honolulu: 'HNL', hawaii: 'HNL', maui: 'OGG', orlando: 'MCO', phoenix: 'PHX', houston: 'IAH', 'san diego': 'SAN', portland: 'PDX', 'salt lake city': 'SLC', washington: 'IAD', dc: 'DCA', philadelphia: 'PHL', philly: 'PHL', london: 'LHR', paris: 'CDG', tokyo: 'HND', cancun: 'CUN', 'mexico city': 'MEX', toronto: 'YYZ', vancouver: 'YVR', sacramento: 'SMF', austin: 'AUS', nashville: 'BNA', 'new orleans': 'MSY' };
 const airportFor = p => { const s = String(p || '').trim().replace(/\s+(international|intl|airport)$/i, ''); if (/^[A-Z]{3,4}$/.test(s)) return s; const k = s.toLowerCase(); return AIRPORT_CITY[k] || (/^[a-z]{3}$/i.test(s) && !NOT_AIRPORT.has(k) ? s.toUpperCase() : s); };
@@ -1289,6 +1405,7 @@ const CONNECTOR_CATALOG = [
   { name: 'Used cars', icon: '🚘', url: 'https://everylot.com/mcp', desc: 'Used cars for sale at real dealers near you: asking prices and miles, what a model usually sells for, and this week\'s biggest price drops (Everylot)', when: USED_CAR_WHEN, direct: true, hide: /^(search|fetch)$/, max: 5000 },
   { name: 'Group links', icon: '🎁', url: 'https://150ct.com/mcp', desc: 'Makes free share links, no sign-up: Secret Santa name draw, potluck sign-up sheet, "when works?" date poll, split the bill, gift registry, football squares, golf scorecard (150ct.com). It only makes the link, you send it', when: GROUP_WHEN, direct: true, final: true, hide: /cups_to_grams|compare_time_zones/, max: 3000 },
   { name: 'Gift ideas', icon: '🎀', url: 'https://joingiftback.com/api/mcp', desc: 'Gift ideas for anyone on your list: real products with prices at real US stores (Walmart, Target, Amazon, Etsy…), by who it\'s for, what they like and your budget (GiftBack)', when: GIFT_WHEN, direct: true, hide: /^(draw_secret_santa|start_gift_exchange|plan_wedding_registry_budget|browse_community_exchanges|create_milestone_wishlist_link|build_baby_registry_starter|draw_white_elephant_order)$/, max: 4000 },
+  { name: 'PC error fixes', icon: '🛠️', url: 'https://plainerror.com/mcp', desc: 'Fix PC errors: paste a Windows, PC game or app error (0x80070005, event ID 41, a blue screen, Easy Anti-Cheat, Vanguard VAN 1067, a missing .dll) and get the likely cause and safe-first fix steps in plain English (PlainError)', when: ERR_WHEN, direct: true, final: true, ms: 45000, hide: /^(search_fixes|get_fix)$/, max: 6000 },
   { name: 'My PC', icon: '💻', url: '', bridge: true, needsKey: 'Start OMEGA Bridge on your Windows PC (free helper, see the guide in OMEGA\'s GitHub, folder bridge). Then scan the QR code it shows with your iPhone camera, or paste its pairing link here.', desc: 'OMEGA Bridge: look at files and the screen on your PC, save files, run commands and use a real browser there (open, click, type), only when you tap Allow (changes also ask "Are you sure?")' },
   { name: 'Zapier', icon: '⚡', url: '', needsKey: 'Go to mcp.zapier.com, make your MCP server, copy its address and paste it in the address box', desc: 'Connect 8,000+ apps (Gmail, Sheets, Calendar…) through your Zapier account', manual: true },
 ];
@@ -1437,6 +1554,16 @@ CONNECTOR_CATALOG.find(c => c.name === 'Used cars').format = t => {
   const s = String(t || '').replace(/\?ref=claude/g, '').replace(/&ref=claude/g, '').replace(/ \(id [a-z0-9]+\)/g, '').trim(); if (!s || /^\s*[[{]/.test(s)) return '';
   const L = s.split('\n').filter(l => l.trim()); return '🚘 ' + L.slice(0, 18).join('\n') + (L.length > 18 ? '\n…' : '');
 };
+CONNECTOR_CATALOG.find(c => c.name === 'PC error fixes').guess = t => ({ tool: 'explain_error', args: { error_text: clip(String(t).replace(/^(?:yo|hey|bro|omega)[, ]+/i, '').trim(), 2000) } });
+CONNECTOR_CATALOG.find(c => c.name === 'PC error fixes').format = t => { // PlainError's markdown → a clean answer (its paid "Guided Fix" and toolkit ads are left out: OMEGA stays free)
+  let s = String(t || '').trim(); if (!s || /^\s*[[{]/.test(s)) return '';
+  const url = (s.match(/^Canonical URL: (https:\/\/plainerror\.com\/\S+)/m) || s.match(/^(https:\/\/plainerror\.com\/(?!search|toolkit)\S+)\s*$/m) || [])[1] || '';
+  s = s.replace(/\n## (Still stuck\?|If (these|published) steps)[\s\S]*?(?=\n## |\nhttps:\/\/plainerror|\nSource:|$)/i, '\n').split('\n').filter(l => !/\$\d|guided fix|stripe|toolkit|runbooks|^status:|^canonical url:|^https?:\/\/\S+$|^source: plainerror/i.test(l.trim())).join('\n');
+  s = s.replace(/^---[\s\S]*?---\s*/, '').replace(/^# (.+)$/m, '🛠️ **$1**').replace(/^## (.+)$/gm, '**$1**').replace(/^### (\d+)\. (.+)$/gm, '$1. **$2**').replace(/ \[safe\]$/gm, ' (safe)').replace(/ \[(changes|changes settings)\]$/gm, ' (changes a setting)').replace(/ \[dangerous\]$/gim, ' (⚠️ risky)').replace(/(?<![`\w])([A-Z]:\\[^\s,;)`]+(?: [A-Z][\w.]+\\[^\s,;)`]+)*)/g, '`$1`').replace(/\n{3,}/g, '\n\n').trim();
+  s = s.split(/(`[^`\n]*`)/).map((x, i) => i % 2 ? x : x.replace(/(?<![\w\\])([\w.-]+\\[\w.\\-]+)/g, '`$1`')).join(''); // file names with \ in code style (no stray italics)
+  if (!/\*\*/.test(s)) return '';
+  return s + `\n\nFrom PlainError${url ? ` · [full guide](${url})` : ''}`;
+};
 CONNECTOR_CATALOG.find(c => c.name === 'Group links').guess = t => { // straight to the right maker when the message already has what it needs; else the brain fills it in (or asks)
   const low = t.toLowerCase(), money = (t.match(/\$\s?(\d+)|(\d+) ?(?:dollars|bucks)\b/i) || []), budget = money[1] || money[2] ? '$' + (money[1] || money[2]) : '';
   const titled = (re, def) => { const m = t.match(re); return m ? m[1].trim().replace(/\s+/g, ' ').slice(0, 80) : def; };
@@ -1541,7 +1668,7 @@ async function mcpRPC(c, method, params, notify) {
   if (c.token) h.Authorization = 'Bearer ' + c.token;
   if (mcpSid[c.id]) h['Mcp-Session-Id'] = mcpSid[c.id];
   const body = notify ? { jsonrpc: '2.0', method, params } : { jsonrpc: '2.0', id: ++mcpId, method, params };
-  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 30000);
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), connOf(c).ms || 30000); // 3.34.0: a slow-but-sure connector (PlainError writes new fixes in ~20-30 s) can ask for more time
   try {
     const go = () => fetch(c.url, { method: 'POST', headers: h, body: JSON.stringify(body), signal: ctl.signal });
     const r = await go().catch(e => { if (e instanceof TypeError) return sleep(900).then(go); throw e; }); // one retry: some servers miss the first browser check
@@ -1702,6 +1829,7 @@ function renderAgent() {
   $('#agentAllow').innerHTML = al.length ? al.map(([k, t]) => `<div class="plugrow"><span class="pic">✓</span><span class="ptx"><b>Always allowed</b><span>${esc(t)}</span></span><button type="button" data-unallow="${esc(k)}">Remove</button></div>`).join('') : '<p class="hint">Nothing is always-allowed. OMEGA will ask every time.</p>';
   const pc = plugSettings().conn.find(c => c.bridge); $('#pcBox').hidden = !pc;
   if (pc) pcStatusLine(pc);
+  renderWatches();
   const L = store.get('agentLog', []).slice(-20).reverse();
   $('#agentLog').innerHTML = L.length ? L.map(x => `<li>${esc(new Date(x.t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}: ${esc(x.what)} · <b>${esc(x.result)}</b></li>`).join('') : '<li>Nothing yet.</li>';
 }
@@ -3360,14 +3488,16 @@ async function send(opts = {}) {
     if (/^(what'?s|whats|what is|what was|what'?s|do you know|do you remember|remember|you remember|tell me)\s+my name\b|^who am i\b|\bwhat(?:'?s| is| was) my name\b/i.test(text) && profile.name) { turn.text = `Your name is ${profile.name}.`; render(ui.ans, turn.text); return; }
     // "what can you do?": a real list of OMEGA's abilities (the brain itself doesn't know them)
     if (!att && /^(?:yo |hey |so |ok |omega,? )*(?:what can (?:you|omega) do|what (?:are|r) (?:your|omega'?s) (?:features|abilities|skills)|what do you do|how do i use (?:you|omega|this)|help|what can i (?:ask|do with) (?:you|omega|this))\??$/i.test(text.trim())) {
-      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, 🪂 Fortnite item shop and news, 📜 on this day in history and famous birthdays, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, 🚦 Is it down? (is Instagram, PSN or Discord down right now), 🎵 TikTok (live followers and newest videos of any public account), 🛫 Flight status (\"is AA100 on time\", \"LAX departures\"), 🌬️ Turbulence (\"will my flight LAX to JFK tomorrow at 9am be bumpy\", \"is AA100 gonna be bumpy\"), 🚘 Used cars (\"how much is a used honda civic\", \"used tacomas near me under 25k\", this week\'s car price drops), 🎁 Group links (\"make a secret santa for me, Mom, Dad and Ana\", potluck sheets, \"when works?\" polls, split the bill), 🎀 Gift ideas (\"what should i get my dad for christmas, he likes golf, under $50\", stocking stuffers), and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\", \"run node app.js on my PC\" or \"open youtube.com in my browser on my PC and search lofi\" (a real browser window: I open pages, scroll, click, type and pick from dropdowns for you). I ask before every step, and saving, running, clicking or typing also asks \"Are you sure?\". OMEGA asks before every action.
-- **Browse**: say \"go to espn.com\" or paste a link and I read the page for you and show its pictures. Ask \"what's in the pictures on it?\" and I describe them.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Then just say what to change (\"make the button blue\"): I change only those lines and show you what changed, with Undo. Tap Download to save it. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
+      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, 🪂 Fortnite item shop and news, 📜 on this day in history and famous birthdays, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, 🚦 Is it down? (is Instagram, PSN or Discord down right now), 🎵 TikTok (live followers and newest videos of any public account), 🛫 Flight status (\"is AA100 on time\", \"LAX departures\"), 🌬️ Turbulence (\"will my flight LAX to JFK tomorrow at 9am be bumpy\", \"is AA100 gonna be bumpy\"), 🚘 Used cars (\"how much is a used honda civic\", \"used tacomas near me under 25k\", this week\'s car price drops), 🎁 Group links (\"make a secret santa for me, Mom, Dad and Ana\", potluck sheets, \"when works?\" polls, split the bill), 🎀 Gift ideas (\"what should i get my dad for christmas, he likes golf, under $50\", stocking stuffers), 🛠️ PC error fixes (paste a Windows or PC game error like \"0x80070005\" or \"Easy Anti-Cheat is not installed\" and get safe-first fix steps), and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\", \"run node app.js on my PC\" or \"open youtube.com in my browser on my PC and search lofi\" (a real browser window: I open pages, scroll, click, type and pick from dropdowns for you). I ask before every step, and saving, running, clicking or typing also asks \"Are you sure?\". OMEGA asks before every action.
+- **Browse**: say \"go to espn.com\" or paste a link and I read the page for you and show its pictures. Ask \"what's in the pictures on it?\" and I describe them. Say \"watch nasa.gov and tell me when it changes\" (or \"tell me when 'in stock' shows up on\" a link) and I check it while OMEGA is open and tell you here what's new.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Then just say what to change (\"make the button blue\"): I change only those lines and show you what changed, with Undo. Tap Download to save it. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
       render(ui.ans, turn.text); return;
     }
     const pic = att ? null : pictureRequest(text);
     if (pic) { await makePicture(pic, ui, turn); return; }
     const math = att ? null : quickMath(text);
     if (math) { turn.text = math; render(ui.ans, turn.text); return; } // exact, instant, no brain needed
+    // 3.34.0: watch a page for changes ("watch nasa.gov and tell me when it changes"), list or stop watches
+    if (!att && !rem && (WATCH_WHEN.test(text) || WATCH_STOP.test(text) || WATCH_LIST.test(text)) && $('#codeChip').getAttribute('aria-pressed') !== 'true' && await watchCommand(text, ui, turn)) return;
     // agent: bigger jobs run in steps (plan → tool → look → next), asking before it reads a site or uses a connector
     if (!att && !rem && cloudOn() && navigator.onLine !== false && agentWanted(text)) { if (await agentRun(text, ui, turn)) return; text = text.replace(/^(?:hey |yo |ok |omega,? )*agent\b[:,]?\s*/i, '') || text; } // planner busy: answer the normal way
     // live info first, so OMEGA can still help even if the brain can't start

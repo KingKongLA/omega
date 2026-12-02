@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=83">
+<link rel="stylesheet" href="style.css?v=84">
 </head>
 <body>
 <div class="app" id="app">
@@ -145,6 +145,9 @@
     <p class="hint">What OMEGA did (newest first):</p>
     <ul id="agentLog" class="agentlog"></ul>
     <div class="row"><button class="btn" id="agentClear">Clear the log</button></div>
+    <h3>Watched pages</h3>
+    <p class="hint">Say "watch nasa.gov and tell me when it changes" or "tell me when 'in stock' shows up on &lt;link&gt;". OMEGA checks while it's open and tells you in the chat.</p>
+    <div id="watchList" class="pluglist"></div>
     <div id="pcBox" hidden>
       <h3>My PC (OMEGA Bridge)</h3>
       <p class="hint" id="pcStatus"></p>
@@ -165,7 +168,7 @@
   <div class="row"><button class="btn pri" id="fbSave">Save lesson</button></div>
 </div>
 
-<script src="video.js?v=83" defer></script>
-<script type="module" src="app.js?v=83"></script>
+<script src="video.js?v=84" defer></script>
+<script type="module" src="app.js?v=84"></script>
 </body>
 </html>
