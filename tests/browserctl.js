@@ -84,7 +84,7 @@ const img = r => (r && r.result && r.result.content || []).find(c => c.type === 
   x = await rpc('omega/approve', { name: 'browser_open', arguments: { url: HOME_URL } }, S);
   check('Stop everything: the bridge refuses the browser too', x.error && x.error.code === -32002, x);
   check('the log shows every browser step', /DONE: browser_open/.test(logText()) && /DONE: browser_type/.test(logText()) && /REFUSED \(no "Are you sure\?" yes\): browser_type/.test(logText()));
-  bridge.kill(); await sleep(300);
+  bridge.kill(); for (let i = 0; i < 50 && bridge.exitCode === null && !bridge.signalCode; i++) await sleep(100); // 0.4: the bridge closes its browser, then quits (about 0.5 s)
   // ---------- part 2: OMEGA on the phone (fresh bridge, same secret) ----------
   bridgeB = spawn(process.execPath, [path.join(__dirname, '..', 'bridge', 'omega-bridge.js')], { env: { ...process.env, OMEGA_BRIDGE_HOME: BH, OMEGA_BRIDGE_PORT: String(PORT), OMEGA_NO_TUNNEL: '1', OMEGA_NO_OPEN: '1', OMEGA_QUIET: '1', OMEGA_HEADLESS: '1', OMEGA_BROWSER_CHANNEL: process.env.OMEGA_BROWSER_CHANNEL || 'bundled', OMEGA_BROWSER_ALLOW_LOCAL: S_ORIGIN, OMEGA_ORIGINS: new URL(process.argv[2]).origin }, stdio: 'ignore' });
   for (let i = 0; i < 60; i++) { try { await rpc('ping', {}, S); break; } catch (_) { await sleep(100); } }

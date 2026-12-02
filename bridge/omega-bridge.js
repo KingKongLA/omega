@@ -10,7 +10,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto'), { spawn, execFile } = require('child_process'), readline = require('readline');
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const PORT = +process.env.OMEGA_BRIDGE_PORT || 8765;
 const HOME = process.env.OMEGA_BRIDGE_HOME || path.join(os.homedir(), '.omega-bridge');
 const ORIGINS = ['https://kingkongla.github.io', ...(process.env.OMEGA_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)];
@@ -158,7 +158,7 @@ async function thePage() {
     const dir = path.join(HOME, 'browser-profile'), headless = !!process.env.OMEGA_HEADLESS, want = process.env.OMEGA_BROWSER_CHANNEL;
     const tries = want === 'bundled' ? [{}] : want ? [{ channel: want }] : [{ channel: 'msedge' }, { channel: 'chrome' }, {}];
     let last = null; const chromium = require(PW).chromium;
-    for (const t of tries) { try { browserCtx = await chromium.launchPersistentContext(dir, { headless, viewport: { width: 1280, height: 800 }, acceptDownloads: false, ...t }); break; } catch (e) { last = e; } }
+    for (const t of tries) { try { browserCtx = await chromium.launchPersistentContext(dir, { headless, viewport: { width: 1280, height: 800 }, acceptDownloads: false, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false, ...t }); /* 0.4: our own handler closes it AND quits the bridge (Playwright's kept the bridge running after Ctrl+C) */ break; } catch (e) { last = e; } }
     if (!browserCtx) throw new Error('Could not open a browser on this PC (' + String(last && last.message || last).split('\n')[0].slice(0, 160) + ').');
     await browserCtx.route('**/*', r => blockedUrl(r.request().url()) ? r.abort('blockedbyclient') : r.continue());
     browserCtx.on('close', () => { browserCtx = null; browserPage = null; });
@@ -178,19 +178,26 @@ async function pageSnapshot(p, note) {
       document.querySelectorAll('[data-omega-n]').forEach(e => e.removeAttribute('data-omega-n'));
       const vis = e => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return r.width > 2 && r.height > 2 && cs.visibility !== 'hidden' && cs.display !== 'none'; };
       const label = e => (e.getAttribute('aria-label') || e.innerText || e.value || e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('name') || e.getAttribute('alt') || '').replace(/\s+/g, ' ').trim().slice(0, 70);
-      const items = []; let n = 0;
+      const items = []; let n = 0, scrolled = window.scrollY > 40; // 0.4: after a scroll, read from what is on screen down
       for (const e of document.querySelectorAll('a[href],button,input:not([type=hidden]),textarea,select,[role=button],[role=link],[role=tab],[role=checkbox],[contenteditable=true]')) {
-        if (n >= 40) break; if (!vis(e) || e.disabled) continue;
+        if (n >= 40) break; if (!vis(e) || e.disabled) continue; if (scrolled && e.getBoundingClientRect().bottom < 0) continue;
         const tag = e.tagName.toLowerCase(), type = (e.getAttribute('type') || '').toLowerCase();
         const kind = tag === 'a' || e.getAttribute('role') === 'link' ? 'link' : tag === 'select' ? 'dropdown' : tag === 'textarea' || e.isContentEditable || (tag === 'input' && !/^(submit|button|checkbox|radio|reset|image|file)$/.test(type)) ? (type === 'password' ? 'password box' : 'text box') : type === 'checkbox' || e.getAttribute('role') === 'checkbox' ? 'checkbox' : 'button';
         const l = label(e); if (!l && kind === 'link') continue;
-        e.setAttribute('data-omega-n', String(++n)); items.push(`[${n}] ${kind}: ${l || '(no name)'}`);
+        const opts = kind === 'dropdown' ? ' (choices: ' + [...e.options].slice(0, 12).map(o => (o.selected ? '*' : '') + (o.textContent || o.value).replace(/\s+/g, ' ').trim().slice(0, 30)).join(' | ') + (e.options.length > 12 ? ' | …' : '') + ')' : '';
+        e.setAttribute('data-omega-n', String(++n)); items.push(`[${n}] ${kind}: ${kind === 'dropdown' ? (e.getAttribute('aria-label') || e.getAttribute('name') || e.id || '(no name)').slice(0, 40) + opts : l || '(no name)'}`);
       }
-      return { title: document.title || '', items, text: (document.body ? document.body.innerText : '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 4000) };
+      let text = document.body ? document.body.innerText : '';
+      if (scrolled && document.body) { // only the text from the top of the screen down (the part above was already seen)
+        const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), parts = []; let len = 0, x;
+        while ((x = w.nextNode()) && len < 4200) { const el = x.parentElement; if (!el || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(el.tagName) || !x.textContent.trim()) continue; const r = el.getBoundingClientRect(); if (r.bottom < 0 || !vis(el)) continue; parts.push(x.textContent.trim()); len += x.textContent.length; }
+        text = parts.join('\n');
+      }
+      return { title: document.title || '', items, text: text.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 4000), where: scrolled ? Math.round(100 * (window.scrollY + innerHeight) / Math.max(1, document.documentElement.scrollHeight)) : 0 };
     });
   } catch (_) { }
   let shot = null; try { shot = await p.screenshot({ type: 'jpeg', quality: 55 }); } catch (_) { }
-  const t = `${note ? note + '\n' : ''}Page: ${s.title || '(no title)'}\nAddress: ${p.url()}\n\nThings OMEGA can click or type in (use the number):\n${s.items.join('\n') || '(none found)'}\n\nWhat the page says:\n${s.text || '(no text)'}`;
+  const t = `${note ? note + '\n' : ''}Page: ${s.title || '(no title)'}\nAddress: ${p.url()}${s.where ? `\nScrolled down: about ${Math.min(100, s.where)}% of the page seen` : ''}\n\nThings OMEGA can click or type in (use the number):\n${s.items.join('\n') || '(none found)'}\n\nWhat the page says:\n${s.text || '(no text)'}`;
   return { content: [{ type: 'text', text: t }, ...(shot ? [{ type: 'image', data: shot.toString('base64'), mimeType: 'image/jpeg' }] : [])] };
 }
 // find a numbered item ("3") or something by its words ("Sign in")
@@ -203,6 +210,7 @@ async function findTarget(p, target) {
     return best;
   }, t);
   if (n) return p.locator(`[data-omega-n="${n}"]`).first();
+  const lb = p.getByLabel(t, { exact: false }); if (await lb.count()) return lb.first(); // 0.4: a box or dropdown by its label, also when it was scrolled out of view
   const l = p.getByText(t, { exact: false }); if (await l.count()) return l.first();
   throw new Error(`Could not find "${t.slice(0, 60)}" on the page.`);
 }
@@ -236,10 +244,43 @@ const BROWSER_TOOLS = {
       if (a.enter === true) { await el.press('Enter').catch(() => { }); try { await p.waitForLoadState('domcontentloaded', { timeout: 8000 }); } catch (_) { } }
       return pageSnapshot(browserPage && !browserPage.isClosed() ? browserPage : p, `Typed "${txt.slice(0, 60)}"${a.enter === true ? ' and pressed Enter' : ''}.`);
     }) },
+  // 0.4: scroll (only moves the view, changes nothing) and pick from a dropdown (changes a form, so it asks "Are you sure?" too)
+  browser_scroll: { description: 'Scroll the page open in the PC browser down or up (or to some words on it) to see more of it. Only moves the view, changes nothing.', schema: { type: 'object', properties: { direction: { type: 'string', enum: ['down', 'up', 'top', 'bottom'], description: 'default down (one screen)' }, to: { type: 'string', description: 'optional: words on the page to scroll to' } } },
+    run: a => inBrowser(async () => {
+      if (!browserPage || browserPage.isClosed()) throw new Error('No page is open in the PC browser. Open one first.');
+      const p = browserPage, to = String(a.to == null ? '' : a.to).trim().slice(0, 100), dir = ['down', 'up', 'top', 'bottom'].includes(a.direction) ? a.direction : 'down';
+      let note;
+      if (to) {
+        const l = p.getByText(to, { exact: false }); if (!(await l.count())) throw new Error(`Could not find "${to.slice(0, 60)}" on the page.`);
+        await l.first().evaluate(e => e.scrollIntoView({ block: 'start' })).catch(() => { }); await p.evaluate(() => window.scrollBy(0, -60)).catch(() => { }); note = `Scrolled to "${to.slice(0, 60)}".`;
+      } else {
+        const moved = await p.evaluate(d => { const y = window.scrollY; if (d === 'top') window.scrollTo(0, 0); else if (d === 'bottom') window.scrollTo(0, document.documentElement.scrollHeight); else window.scrollBy(0, (d === 'up' ? -1 : 1) * Math.round(innerHeight * 0.85)); return Math.round(window.scrollY - y); }, dir);
+        note = moved ? `Scrolled ${dir}.` : `Could not scroll ${dir}: ${dir === 'up' || dir === 'top' ? 'already at the top' : 'already at the bottom of the page'}.`;
+      }
+      await p.waitForTimeout(400); // let pictures and "load more" lists appear
+      return pageSnapshot(p, note);
+    }) },
+  browser_select: { risky: true, description: 'Pick a choice in a dropdown on the page open in the PC browser (use its number from the last look, or its label, and the words of the choice).', schema: { type: 'object', properties: { target: { type: 'string', description: 'number like "4" or the dropdown label' }, choice: { type: 'string', description: 'the words of the choice to pick' } }, required: ['target', 'choice'] },
+    run: a => inBrowser(async () => {
+      if (!browserPage || browserPage.isClosed()) throw new Error('No page is open in the PC browser. Open one first.');
+      const p = browserPage, el = await findTarget(p, a.target), want = String(a.choice == null ? '' : a.choice).trim().slice(0, 100);
+      if (!want) throw new Error('Say which choice to pick.');
+      if ((await el.evaluate(e => e.tagName).catch(() => '')) !== 'SELECT') throw new Error('That is not a dropdown. Use its number from the last look.');
+      const info = await el.evaluate(e => [e.getAttribute('name'), e.id, e.getAttribute('autocomplete'), e.getAttribute('aria-label')].join(' ')).catch(() => '');
+      if (SECRET_FIELD.test(info)) throw new Error('OMEGA never fills in card or security details. Pick that one yourself in the browser window on the PC.');
+      const val = await el.evaluate((e, w) => { w = w.toLowerCase(); const o = [...e.options]; const f = o.find(x => x.textContent.trim().toLowerCase() === w || x.value.toLowerCase() === w) || o.find(x => x.textContent.trim().toLowerCase().startsWith(w)) || o.find(x => x.textContent.toLowerCase().includes(w)); return f ? f.value : null; }, want);
+      if (val == null) throw new Error(`That dropdown has no choice like "${want.slice(0, 60)}". Look at the page again to see its choices.`);
+      await el.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => { }); // so the picture shows what was picked
+      try { await el.selectOption(val, { timeout: 8000 }); } catch (e) { throw new Error('Could not pick it: ' + String(e.message).split('\n')[0].slice(0, 100)); }
+      try { await p.waitForLoadState('domcontentloaded', { timeout: 5000 }); } catch (_) { }
+      const shown = await el.evaluate(e => e.options[e.selectedIndex] ? e.options[e.selectedIndex].textContent.trim() : '').catch(() => want);
+      return pageSnapshot(browserPage && !browserPage.isClosed() ? browserPage : p, `Picked "${(shown || want).slice(0, 60)}".`);
+    }) },
   browser_close: { description: 'Close the browser window on the PC.', schema: { type: 'object', properties: {} },
     run: () => inBrowser(async () => { if (browserCtx) { await browserCtx.close().catch(() => { }); browserCtx = null; browserPage = null; return text('Closed the browser on the PC.'); } return text('The browser on the PC was already closed.'); }) },
 };
 if (PW) Object.assign(TOOLS, BROWSER_TOOLS);
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { log(`Bridge stopped (${sig}).`); closeBrowser(); setTimeout(() => process.exit(0), 400); }); // Ctrl+C or closing the window: close the browser too, then quit
 const closeBrowser = () => { if (browserCtx) { const c = browserCtx; browserCtx = null; browserPage = null; c.close().catch(() => { }); } };
 function screenshot() {
   if (process.env.OMEGA_FAKE_SCREENSHOT) return Promise.resolve(fs.readFileSync(process.env.OMEGA_FAKE_SCREENSHOT));
@@ -257,7 +298,7 @@ function screenshot() {
 // ---------- the MCP server (same protocol OMEGA's connectors use) ----------
 async function handle(msg) {
   const { method, params = {} } = msg;
-  if (method === 'initialize') return { protocolVersion: params.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'omega-bridge', version: VERSION }, instructions: 'OMEGA Bridge on Kevin\'s PC. Every tool call needs a one-time approval from omega/approve; write_file, run_command, browser_click and browser_type also need confirmed:true (Kevin tapped "Are you sure?").' };
+  if (method === 'initialize') return { protocolVersion: params.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'omega-bridge', version: VERSION }, instructions: 'OMEGA Bridge on Kevin\'s PC. Every tool call needs a one-time approval from omega/approve; write_file, run_command, browser_click, browser_type and browser_select also need confirmed:true (Kevin tapped "Are you sure?").' };
   if (method === 'ping') return {};
   if (method === 'tools/list') return { tools: Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.description, inputSchema: t.schema, annotations: t.risky ? { readOnlyHint: false, destructiveHint: true } : { readOnlyHint: true } })) };
   if (method === 'omega/approve') { // OMEGA calls this only after you tap Allow. The approval works once, for this exact tool + details, for 60 seconds.

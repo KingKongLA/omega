@@ -1,6 +1,6 @@
 {
   "name": "omega-bridge",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "OMEGA Bridge: lets OMEGA on your phone look at your PC, only when you tap Allow. Files, commands and an optional browser window (playwright-core), always asking first.",
   "main": "omega-bridge.js",
   "scripts": { "start": "node omega-bridge.js" },

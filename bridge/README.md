@@ -9,8 +9,9 @@ OMEGA Bridge is a small free helper. While it runs on your PC, OMEGA on your iPh
 - **new in 0.2:** save a text file ("save this shopping list as list.txt on my PC")
 - **new in 0.2:** run a command or a program ("run node app.js on my PC", "run python hello.py on my PC") and show you what it printed
 - **new in 0.3:** use a real browser window on your PC ("open youtube.com in my browser on my PC and search lofi beats"). OMEGA opens the page, reads it, sends you a picture of it, and can click and type for you
+- **new in 0.4:** scroll long pages ("scroll down", "scroll to the reviews") and pick from dropdowns ("pick Large in the size menu"). Also: closing the bridge with Ctrl+C now really quits it and closes its browser
 
-**Saving, running, clicking and typing always ask twice** (Allow once, then "Are you sure?"). They can never be "always allowed". It cannot delete files, and it never runs commands that could wreck a PC (format, shutdown, wiping a drive...).
+**Saving, running, clicking, typing and picking from a dropdown always ask twice** (Allow once, then "Are you sure?"). They can never be "always allowed". It cannot delete files, and it never runs commands that could wreck a PC (format, shutdown, wiping a drive...).
 
 ## How it keeps you safe
 

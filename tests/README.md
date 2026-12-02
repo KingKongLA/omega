@@ -7,7 +7,7 @@ cd tests && npm install
 cd .. && python3 -m http.server 8766 &      # serve the site from the repo root
 cd tests
 node site_test.js http://localhost:8766/index.html   # main test: must say FAILS: 0
-for t in route ui ui2 xss st3 vunit team mem follow keys3 conn2 plugtest travel shopevents sportsplug cloud stop2 wolfram agent look codeedit browse bridge bridge2 lotsurf quick alertscoin tides selffix backup browserctl fortnite appsafety downday codeplan; do node $t.js http://localhost:8766/index.html; done
+for t in route ui ui2 xss st3 vunit team mem follow keys3 conn2 plugtest travel shopevents sportsplug cloud stop2 wolfram agent look codeedit browse bridge bridge2 lotsurf quick alertscoin tides selffix backup browserctl fortnite appsafety downday codeplan flight scrollsel; do node $t.js http://localhost:8766/index.html; done
 ```
 
 - `bridge.js` starts the real OMEGA Bridge (bridge/omega-bridge.js) in a temp folder, attacks it (wrong secret, other sites, no or reused approvals, paths outside the allowed folders) and then pairs OMEGA with it. It needs no internet.
@@ -18,6 +18,8 @@ for t in route ui ui2 xss st3 vunit team mem follow keys3 conn2 plugtest travel 
 - `appsafety.js` (3.26.2) checks that every app Code mode makes gets the safety + legal check (secret keys taken out, Google Fonts and trackers removed, hard-coded or saved passwords, card forms, sign-up with no age box or privacy note, subscriptions with no renewal terms, websites with no description/h1 are sent to the fix loop) and that a normal game gets no false alarms.
 - `downday.js` (3.27.0) checks the Is it down? connector (WhatsDownNow, straight to get_status, no false alarms on "calm down" or "is the market down"), the On this day plug-in (Wikipedia), that menus and tracking links are dropped from pages OMEGA reads, and that nested lists in answers stay nested. All mocked.
 - `codeplan.js` (3.28.0) checks the TikTok connector (Viewoo, straight to the right tool, live numbers, no false alarms on "write a tiktok caption"), that Code mode builds skip web/plug-in lookups and the "which tool?" call (and still look things up for a real question), and that the short plan shows as a ticking to-do list (repeated plan lines shown once, plain answers starting with "Plan:" untouched). All mocked. `OLD=1 node codeplan.js <old site>` prints the old version's timing.
+- `flight.js` (3.29.0) checks the Flight status connector (Airportia: "is AA100 on time" → flight_status, "LAX departures" → airport_board, straight there with no "which tool?" call, no false alarms on flight prices or "350 degrees"), and that after OMEGA is reopened a connector that keeps no session is called in 1 trip instead of 4 (each mocked trip takes 300 ms), while one that needs a session still works. `OLD=1 node flight.js <old site>` prints the old version's trips and timing.
+- `scrollsel.js` (3.29.0) runs the real bridge 0.4 with a real headless browser: scroll down/up/to words/bottom (reads what is on screen, says how much was seen), dropdowns list their choices, picking needs Allow once AND "Are you sure?", wrong choices / non-dropdowns / card-expiry dropdowns are refused, and Ctrl+C really quits the bridge. Then OMEGA's cards for scroll and pick.
 - `fortnite.js` (3.26.0) checks the Fortnite plug-in (shop, "is X in the shop", news; mocked) and that the 1.3 MB shop is downloaded only once a day.
 - `tides.js` (3.24.0) checks the Tides plug-in (NOAA, mocked) and that places are remembered (no second place lookup).
 - Run them one at a time (ui.js and stop2.js share one Chrome profile).

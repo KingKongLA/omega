@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.28.0';
+const VERSION = '3.29.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -1107,6 +1107,33 @@ function downName(t) {
   const n = m && m[1].replace(/\b(servers?|app|website|site)\b/g, '').trim();
   return n && !DOWN_NOT.test(n) ? n : '';
 }
+// 3.29.0: Flight status (Airportia, free, no key): "is AA100 on time", "has UA 920 landed", "LAX departures"
+const FLIGHT_CTX = /\b(flights?|plane|landed|land(s|ing)?|depart(s|ed|ing|ures?)?|arriv(e|es|ed|ing|als?)|gate|terminal|baggage|delay(s|ed)?|on time|late|cancell?(ed|ations?)|status|took off|tak(e|es|ing) off|in the air|where is|board)\b/i;
+const AIRLINE2 = new Set('aa ua dl wn as b6 nk f9 g4 ha sy ac ba af lh ek qr am y4 ib kl qf nh jl cx sq tk vs lx ay ei ws ua mx av cm la ke oz ci br'.split(' '));
+const FLIGHT_STOP = new Set('is on at in to my no so or an am pm us uk up by of vs it be do go me we he if as ok id tv hd pc ps xp gb mb kb lb ft mi km mph top the for and gta dec nov jan feb mar apr jun jul aug sep oct may day week year ios usd eur gpu cpu rtx gtx ram ssd'.split(' '));
+function flightNo(t) {
+  const s = String(t); let m; const re = /\b([A-Za-z][A-Za-z0-9]|[0-9][A-Za-z]|[A-Za-z]{3})(\s?)(\d{1,4})\b/g;
+  while ((m = re.exec(s))) {
+    const code = m[1], low = code.toLowerCase(), up = code === code.toUpperCase(), sp = !!m[2];
+    if ((FLIGHT_STOP.has(low) && !(up && AIRLINE2.has(low))) || /^\d+$/.test(code)) continue; // "AS 350" (Alaska) yes, "as 3" no
+    if (code.length === 2 && sp && !up && !AIRLINE2.has(low)) continue; // "ua 920" ok, "re 5" not
+    if (code.length === 3 && (!up || /^[0-9]/.test(code)) && !/^[a-z]{3}$/i.test(code)) continue;
+    if (code.length === 3 && !up && sp) continue; // "the 15" style: needs UAL920 or UAL 920
+    if (/^(19|20)\d\d$/.test(m[3]) && sp) continue; // "in 2026"
+    return (code + ' ' + m[3]).toUpperCase();
+  }
+  return '';
+}
+const BOARD_RE = /\b(departures?|arrivals?|departing flights|arriving flights)\b[\s\S]{0,40}\b(at|from|in|for|out of|into|board)\b|\b[A-Z]{3}\s+(departures?|arrivals?)\b|\b(delays?|delayed|cancell?ations?|cancell?ed flights?)\b[\s\S]{0,20}\b(at|in)\s+(the\s+)?[A-Za-z]{3}/i;
+const NOT_AIRPORT = new Set('the my a an and is are today tonight now right this next any'.split(' '));
+function airportOf(t) {
+  const s = String(t), codes = (s.match(/\b[A-Z]{3}\b/g) || []).filter(c => !/^(THE|AND|FOR|ARE|NOW|ANY|GTA|USA|NFL|NBA|MLB|NHL|UFC|LOL|OMG|WTF|ETA|ATM)$/.test(c));
+  if (codes.length) return codes[0];
+  const m = s.match(/\b(?:at|from|in|for|out of|into)\s+(?:the\s+)?([A-Za-z][A-Za-z .'-]{1,40}?)(?:\s+(?:airport|international|intl|right now|now|today|tonight|board|this (?:morning|afternoon|evening)))?\s*(?:[?.!,]|$)/i);
+  if (m && !NOT_AIRPORT.has(m[1].trim().toLowerCase())) return m[1].trim();
+  const c = s.match(/\b([a-z]{3})\s+(?:departures?|arrivals?)\b/i); return c && !NOT_AIRPORT.has(c[1].toLowerCase()) ? c[1].toUpperCase() : '';
+}
+const FLIGHT_WHEN = { test: t => FLIGHT_CTX.test(t) && !/\b(cheap(est)?|price|cost|how much|book(ing)?|deals?|tickets?|fares?|airfare)\b/i.test(t) && (!!flightNo(t) || (BOARD_RE.test(t) && !!airportOf(t))) };
 const CONNECTOR_CATALOG = [
   { name: 'Exa', icon: '🔎', url: 'https://mcp.exa.ai/mcp', desc: 'Smart web search: OMEGA uses it with its own search for better, fresher results', web: true },
   { name: 'Hugging Face', icon: '🤗', url: 'https://huggingface.co/mcp', desc: 'Find AI models, datasets and apps on Hugging Face (add your hf_ token for your account)' },
@@ -1118,7 +1145,7 @@ const CONNECTOR_CATALOG = [
   { name: 'Firecrawl', icon: '🔥', url: 'https://mcp.firecrawl.dev/mcp', keyUrl: 'https://mcp.firecrawl.dev/v2/mcp', keyNote: 'Free a few times a day; for more, paste your Firecrawl key (firecrawl.dev)', desc: 'Reads and searches websites, even tricky pages' },
   { name: 'Tavily', icon: '🧭', url: 'https://mcp.tavily.com/mcp/?tavilyApiKey={key}', needsKey: 'Paste your free Tavily key (tavily.com → API keys)', desc: 'Search made for AI: news, research and facts with sources' },
   { name: 'Trivago', icon: '🏨', url: 'https://mcp.trivago.com/mcp', desc: 'Hotels: live prices from the big booking sites for any city and dates', when: /\b(hotels?|motels?|resorts?|hostels?|airbnb|places? to stay|where (should|can|to) (i|we) stay|accommodations?|lodging|book a room)\b/i, defaults: { country: 'US', currency: 'USD', language: 'EN_US' }, drop: ['system_message', 'main_image', 'deal_url', 'price_attributes', 'latitude', 'longitude', 'accommodation_id', 'arrival', 'departure'], max: 8000 },
-  { name: 'Kiwi.com', icon: '✈️', url: 'https://mcp.kiwi.com', desc: 'Flights: cheapest and fastest flights between any two cities, with booking links', when: /\b(flights?|fly(ing)? (to|from|out)|plane tickets?|airfare|air fare|cheap(est)? (tickets? )?to)\b/i, defaults: { currency: 'USD', locale: 'en' }, bare: true, hide: /feedback/i, drop: ['imageId', 'id', 'searchTimeMs', 'fromName', 'toName', 'fromCountry', 'toCountry', 'fromCity', 'toCity', 'cabinClass', 'durationSeconds'], max: 7000 },
+  { name: 'Kiwi.com', icon: '✈️', url: 'https://mcp.kiwi.com', desc: 'Flights: cheapest and fastest flights between any two cities, with booking links', when: { test: t => /\b(flights?|fly(ing)? (to|from|out)|plane tickets?|airfare|air fare|cheap(est)? (tickets? )?to)\b/i.test(t) && !FLIGHT_WHEN.test(t) }, defaults: { currency: 'USD', locale: 'en' }, bare: true, hide: /feedback/i, drop: ['imageId', 'id', 'searchTimeMs', 'fromName', 'toName', 'fromCountry', 'toCountry', 'fromCity', 'toCity', 'cabinClass', 'durationSeconds'], max: 7000 },
   { name: 'AgentDeals', icon: '🛒', url: 'https://agentdeals.app/mcp', desc: 'Shopping: compare prices at Amazon, Walmart, Target, Best Buy, Costco and 160+ stores, plus today\'s best deals', when: /^(?![\s\S]*\b(stocks?|shares?|bitcoin|btc|ethereum|eth|crypto|coins?|flights?|plane|hotels?|gas prices?|rent|tickets?)\b)[\s\S]*\b(cheapest|best price|lowest price|price (of|for|on)|prices (of|for|on)|how much (is|are|does|do|for)|deals? (on|for)|best deals?|on sale|black friday|cyber monday|where (can|should|do|to) (i )?buy|compare prices|shopping for|worth buying|buy (a|an|the|some|new))\b/i, defaults: { limit: 8 }, drop: ['image', 'as_of', 'parsed', 'complete', 'stale', 'degraded', 'affiliate'], max: 6000 },
   { name: "What's Up In", icon: '🎟️', url: 'https://whatsupin.ai/mcp', desc: 'Events: concerts, comedy, festivals, food, sports and free things to do in LA and 35+ big cities', when: /^(?![\s\S]*\b(tv|netflix|hulu|episodes?|current events|news)\b)([\s\S]*\b(events?|concerts?|shows?|gigs?|festivals?|comedy|stand-?up|parties|party|nightlife|live music|exhibits?|markets?)\b[\s\S]*\b(tonight|today|tomorrow|this (week|weekend|month|friday|saturday|sunday)|next (week|weekend)|in [a-z]{2,}|near|around)\b|[\s\S]*\b(things|stuff|something fun) to do\b|[\s\S]*\bwhat'?s (happening|going on)\b)/i, defaults: { limit: 10 }, hide: /list_cities|get_city|get_event/, drop: ['sources', 'first_seen', 'last_seen', 'last_fetched', 'changed', 'posted_by_sources', 'rv', 'id', 'region', 'categories', 'searched', 'guidance', 'briefing_url', 'data_generated', 'coverage', 'attribution', 'by_day', 'search'], max: 6000 },
   { name: 'Sports Live', icon: '🏈', url: 'https://sports-scores-mcp.sigrunner.workers.dev/mcp', desc: 'Sports extras: injury reports, betting odds and spreads, matchup form and the latest league news (NFL, NBA, MLB, NHL, soccer, college, UFC)', when: SPORTS_EXTRA, hide: /list_sports|list_odds_leagues/, defaults: { limit: 12 }, drop: ['field_safety', 'see_also', 'served_at_utc', 'source_timestamp', 'league_id', 'season', 'round', 'source_updated_utc', 'data_age_seconds', 'status_raw', 'source', 'provider', 'freshest_data_age_seconds'], max: 6000 },
@@ -1127,6 +1154,7 @@ const CONNECTOR_CATALOG = [
   { name: 'OutfitMaker', icon: '👕', url: 'https://outfitmaker.ai/mcp', desc: 'What to wear: outfit ideas for today or tomorrow that fit the weather and where you\'re going (school, work, a date, a party…)', when: WEAR_WHEN, direct: true, hide: /about_outfitmaker|suggest_outfit/ },
   { name: 'Is it down?', icon: '🚦', url: 'https://whatsdownnow.com/mcp', desc: 'Is it down? Live status of 280 apps, games and sites (Instagram, TikTok, Discord, PlayStation, Xbox, Fortnite, ChatGPT, banks…) from their official status pages, a live check and user reports', when: { test: t => DOWN_WHEN.test(t) && !!downName(t) }, direct: true, hide: /alert|report_issue|request_service|check_stack/, max: 4000 },
   { name: 'TikTok', icon: '🎵', url: 'https://viewoo.co/api/mcp', desc: 'Live TikTok numbers: any public account\'s followers, likes and bio, its newest videos with views, and its stories (read-only, no TikTok login)', when: { test: t => TIKTOK_WHEN.test(t) && !DOWN_WHEN.test(t) && !TIKTOK_MAKE.test(t) }, direct: true, hide: /resolve_url/, max: 5000 },
+  { name: 'Flight status', icon: '🛫', url: 'https://www.airportia.com/mcp', desc: 'Is my flight on time? Live status of any flight by its number (gate, terminal, delays, where the plane is now) and live departures and arrivals boards for any airport (Airportia)', when: FLIGHT_WHEN, direct: true, hide: /^search$/, max: 5000 },
   { name: 'My PC', icon: '💻', url: '', bridge: true, needsKey: 'Start OMEGA Bridge on your Windows PC (free helper, see the guide in OMEGA\'s GitHub, folder bridge). Then scan the QR code it shows with your iPhone camera, or paste its pairing link here.', desc: 'OMEGA Bridge: look at files and the screen on your PC, save files, run commands and use a real browser there (open, click, type), only when you tap Allow (changes also ask "Are you sure?")' },
   { name: 'Zapier', icon: '⚡', url: '', needsKey: 'Go to mcp.zapier.com, make your MCP server, copy its address and paste it in the address box', desc: 'Connect 8,000+ apps (Gmail, Sheets, Calendar…) through your Zapier account', manual: true },
 ];
@@ -1229,6 +1257,16 @@ CONNECTOR_CATALOG.find(c => c.name === 'TikTok').format = t => {
   return '';
 };
 const fOfC = s => String(s).replace(/(-?\d+(?:\.\d+)?)\s?°C/g, (_, c) => `${Math.round(c * 9 / 5 + 32)}°F (${Math.round(c)}°C)`);
+CONNECTOR_CATALOG.find(c => c.name === 'Flight status').guess = t => {
+  const f = flightNo(t), d = /\byesterday\b/i.test(t) ? new Date(Date.now() - 864e5) : /\btomorrow\b/i.test(t) ? new Date(Date.now() + 864e5) : null;
+  if (f) return { tool: 'flight_status', args: { flight_number: f, ...(d ? { date: d.toLocaleDateString('en-CA') } : {}) } };
+  const a = airportOf(t); if (!a) return null;
+  return { tool: 'airport_board', args: { airport: a, direction: /\barriv/i.test(t) && !/\bdepart/i.test(t) ? 'arrivals' : 'departures' } };
+};
+CONNECTOR_CATALOG.find(c => c.name === 'Flight status').format = t => {
+  const s = String(t || '').replace(/\?utm_[^\s)]*/g, '').trim(); if (!s || /^\s*[[{]/.test(s)) return '';
+  const L = s.split('\n').filter(l => l.trim()); return '🛫 ' + L.slice(0, 16).join('\n') + (L.length > 16 ? '\n…' : '');
+};
 CONNECTOR_CATALOG.find(c => c.name === 'OutfitMaker').guess = t => {
   const low = t.toLowerCase(), m = low.match(/\b(?:in|for) ((?:[a-z]+ ){0,2}[a-z]+)(?: (?:today|tomorrow|tonight))?[?.! ]*$/);
   const occ = /\bschool|class\b/.test(low) ? 'school' : /\bwork|job|office|interview\b/.test(low) ? 'work' : /\bdate\b/.test(low) ? 'date' : /\bparty|club|prom\b/.test(low) ? 'party' : /\bwedding|church|formal|funeral\b/.test(low) ? 'formal' : /\bfriends|hang ?out\b/.test(low) ? 'friends' : 'casual';
@@ -1305,17 +1343,20 @@ async function mcpRPC(c, method, params, notify) {
 async function mcpConnect(c) {
   delete mcpSid[c.id];
   await mcpRPC(c, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'OMEGA', version: VERSION } });
-  if (!(c.id in mcpSid)) mcpSid[c.id] = ''; // connected, even when the server keeps no session
+  if (!(c.id in mcpSid)) { mcpSid[c.id] = ''; if (!c.nosid) { c.nosid = 1; plugSave(); } } // connected, even when the server keeps no session
+  else if (c.nosid) { delete c.nosid; plugSave(); } // 3.29.0: remember servers that keep no session (most free ones), so next time OMEGA can call them straight away
   await mcpRPC(c, 'notifications/initialized', {}, true).catch(() => { });
   const r = await mcpRPC(c, 'tools/list', {});
   c.tools = (r.tools || []).slice(0, 40).map(t => ({ name: t.name, description: clip(t.description || '', 400), schema: t.inputSchema || {}, ...(t.annotations && t.annotations.destructiveHint ? { risky: true } : {}) }));
   c.ok = Date.now(); return c;
 }
 async function mcpCall(c, name, args) {
-  if (!(c.id in mcpSid)) await mcpConnect(c);
+  // 3.29.0: a server that keeps no session (most free ones) doesn't need the 3-step hello (initialize, initialized, tools/list) before every first call after OMEGA opens: call it straight away (1 trip instead of 4); if that fails, say hello properly and try again
+  let fast = false;
+  if (!(c.id in mcpSid)) { if (c.nosid && !c.bridge && c.tools && c.tools.length) { fast = true; mcpSid[c.id] = ''; if (Date.now() - (c.ok || 0) > 864e5) setTimeout(() => mcpConnect(c).then(() => plugSave(), () => { }), 4000); /* refresh its tool list once a day, in the background */ } else await mcpConnect(c); }
   let r;
-  try { r = await mcpRPC(c, 'tools/call', { name, arguments: args || {} }); }
-  catch (e) { if (e.status === 400 || e.status === 404 || /session/i.test(e.message)) { await mcpConnect(c); r = await mcpRPC(c, 'tools/call', { name, arguments: args || {} }); } else throw e; }
+  try { r = await mcpRPC(c, 'tools/call', { name, arguments: args || {} }); if (fast && r && r.isError && /unknown tool|not found|not initiali[sz]ed/i.test(JSON.stringify(r.content || ''))) throw new Error('session'); }
+  catch (e) { if ((fast && !/took too long/.test(e.message)) || e.status === 400 || e.status === 404 || /session|initiali[sz]/i.test(e.message)) { await mcpConnect(c); r = await mcpRPC(c, 'tools/call', { name, arguments: args || {} }); } else throw e; }
   const out = (r.content || []).map(p => p.type === 'text' ? p.text : p.type === 'resource' && p.resource ? p.resource.text || '' : '').map(x => squeezeJSON(x, connOf(c).drop)).join('\n'); // squeeze JSON so more results fit
   if (r.isError) throw new Error(clip(out || 'the tool failed', 120));
   return out;
@@ -2689,13 +2730,15 @@ function askPermission(ui, p) {
 }
 // ---- OMEGA Bridge (your PC): every tool call needs a fresh one-time approval, which OMEGA only asks for after you tap Allow ----
 const BRIDGE_SAY = { list_allowed_folders: 'See which PC folders OMEGA may look at', list_files: 'List the files in a folder', read_file: 'Read a file', search_files: 'Search your files by name', screenshot: 'Take a screenshot of your PC screen', write_file: 'Save a file', run_command: 'Run a command',
-  browser_open: 'Open a page in the browser', browser_look: 'Look at the browser page', browser_click: 'Click on the page in the browser', browser_type: 'Type on the page in the browser', browser_close: 'Close the browser' };
+  browser_open: 'Open a page in the browser', browser_look: 'Look at the browser page', browser_click: 'Click on the page in the browser', browser_type: 'Type on the page in the browser', browser_scroll: 'Scroll the page in the browser', browser_select: 'Pick a choice on the page in the browser', browser_close: 'Close the browser' };
 let bridgePageNow = ''; // the address open in the PC browser right now (shown on click/type cards so Kevin knows where)
 // what the card shows: the exact file + first lines, or the exact command + folder (so Kevin sees what he is saying yes to)
 const bridgeDetail = (name, a) => { a = a || {}; if (name === 'write_file') { const L = String(a.content == null ? '' : a.content).split(/\r?\n/); return `${a.overwrite ? 'REPLACE' : 'New file'}: ${a.path || '?'}\n${L.length} lines:\n${L.slice(0, 6).join('\n')}${L.length > 6 ? '\n…' : ''}`; } if (name === 'run_command') return `Command: ${a.command || '?'}\nIn folder: ${a.folder || 'your first allowed folder'}`;
   if (name === 'browser_open') return `Page: ${a.url || '?'}`;
   if (name === 'browser_click') return `Click: ${/^\d+$/.test(String(a.target)) ? 'item number ' + a.target : '"' + clip(String(a.target || '?'), 80) + '"'}${bridgePageNow ? '\nOn: ' + bridgePageNow : ''}`;
   if (name === 'browser_type') return `Type: "${clip(String(a.text == null ? '' : a.text), 120)}"\nInto: ${/^\d+$/.test(String(a.target)) ? 'box number ' + a.target : clip(String(a.target || '?'), 60)}${a.enter ? '\nThen press Enter' : ''}${bridgePageNow ? '\nOn: ' + bridgePageNow : ''}`;
+  if (name === 'browser_select') return `Pick: "${clip(String(a.choice == null ? '' : a.choice), 80)}"\nIn: ${/^\d+$/.test(String(a.target)) ? 'dropdown number ' + a.target : clip(String(a.target || '?'), 60)}${bridgePageNow ? '\nOn: ' + bridgePageNow : ''}`;
+  if (name === 'browser_scroll') return `${a.to ? 'Scroll to: "' + clip(String(a.to), 60) + '"' : 'Scroll ' + (a.direction || 'down')}${bridgePageNow ? '\nOn: ' + bridgePageNow : ''}`;
   return Object.keys(a).length ? clip(JSON.stringify(a), 240) : ''; };
 function bridgePairing(v) {
   try {
@@ -2783,7 +2826,7 @@ async function agentRun(text, ui, turn) {
   const task = text.replace(/^(?:hey |yo |ok |omega,? )*agent\b[:,]?\s*/i, '');
   let first = agentFirstStep(task, tools), dupOk = first ? 1 : 0;
   const sys = `You are OMEGA's agent planner. You get a task and tools. Work step by step: every reply picks ONE next tool call, or says you are done. You only know what the tool results tell you. Today is ${new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}${profile.city ? `; the user is in ${profile.city}` : ''}.\nTools (name args: what it does):\n` + tools.map(t => `- ${t.name} ${t.args}: ${t.desc}`).join('\n') +
-    '\nReply with ONLY one JSON object and nothing else:\n{"plan":"(first reply only) your plan in one short line","say":"what this step does, a few casual words","tool":"tool name","args":{...}}\nor, when you have enough to answer well (or nothing else would help): {"done":true}\nRules: at most 5 tool calls in total. Never repeat a call. If the task names a website or link, read that page first (read_page with the full https:// address). After a search, read the most useful page if the snippets are not enough. If the user said no to something, do not ask for it again: find another way or finish.' + (tools.some(t => t.name === 'pc__browser_open') ? ' PC browser: when the user wants something done in the browser on their PC, use pc__browser_open first; its result lists numbered things to click or type in. Then use pc__browser_type / pc__browser_click with that number as "target" (one step at a time, look at each result). Never type passwords or card numbers.' : '');
+    '\nReply with ONLY one JSON object and nothing else:\n{"plan":"(first reply only) your plan in one short line","say":"what this step does, a few casual words","tool":"tool name","args":{...}}\nor, when you have enough to answer well (or nothing else would help): {"done":true}\nRules: at most 5 tool calls in total. Never repeat a call. If the task names a website or link, read that page first (read_page with the full https:// address). After a search, read the most useful page if the snippets are not enough. If the user said no to something, do not ask for it again: find another way or finish.' + (tools.some(t => t.name === 'pc__browser_open') ? ' PC browser: when the user wants something done in the browser on their PC, use pc__browser_open first; its result lists numbered things to click or type in. Then use pc__browser_type / pc__browser_click with that number as "target" (one step at a time, look at each result).' + (tools.some(t => t.name === 'pc__browser_scroll') ? ' To see more of a long page use pc__browser_scroll (direction down, or "to" some words). To pick from a dropdown use pc__browser_select with its number as "target" and the choice words as "choice".' : '') + ' Never type passwords or card numbers.' : '');
   ui.work.hidden = false;
   for (let i = 0; i < 6 && !stopFlag; i++) {
     ui.wt.textContent = i ? `🤖 Looking at what I found… (step ${i + 1})` : '🤖 Planning the steps…';
@@ -3027,7 +3070,7 @@ async function send(opts = {}) {
     if (/^(what'?s|whats|what is|what was|what'?s|do you know|do you remember|remember|you remember|tell me)\s+my name\b|^who am i\b|\bwhat(?:'?s| is| was) my name\b/i.test(text) && profile.name) { turn.text = `Your name is ${profile.name}.`; render(ui.ans, turn.text); return; }
     // "what can you do?": a real list of OMEGA's abilities (the brain itself doesn't know them)
     if (!att && /^(?:yo |hey |so |ok |omega,? )*(?:what can (?:you|omega) do|what (?:are|r) (?:your|omega'?s) (?:features|abilities|skills)|what do you do|how do i use (?:you|omega|this)|help|what can i (?:ask|do with) (?:you|omega|this))\??$/i.test(text.trim())) {
-      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, 🪂 Fortnite item shop and news, 📜 on this day in history and famous birthdays, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, 🚦 Is it down? (is Instagram, PSN or Discord down right now), 🎵 TikTok (live followers and newest videos of any public account), and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\", \"run node app.js on my PC\" or \"open youtube.com in my browser on my PC and search lofi\" (a real browser window: I open pages, click and type for you). I ask before every step, and saving, running, clicking or typing also asks \"Are you sure?\". OMEGA asks before every action.
+      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, 🪂 Fortnite item shop and news, 📜 on this day in history and famous birthdays, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, 🚦 Is it down? (is Instagram, PSN or Discord down right now), 🎵 TikTok (live followers and newest videos of any public account), 🛫 Flight status (\"is AA100 on time\", \"LAX departures\"), and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\", \"run node app.js on my PC\" or \"open youtube.com in my browser on my PC and search lofi\" (a real browser window: I open pages, scroll, click, type and pick from dropdowns for you). I ask before every step, and saving, running, clicking or typing also asks \"Are you sure?\". OMEGA asks before every action.
 - **Browse**: say \"go to espn.com\" or paste a link and I read the page for you and show its pictures. Ask \"what's in the pictures on it?\" and I describe them.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Then just say what to change (\"make the button blue\"): I change only those lines and show you what changed, with Undo. Tap Download to save it. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
       render(ui.ans, turn.text); return;
     }
