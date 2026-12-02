@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.32.0';
+const VERSION = '3.32.1';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -790,7 +790,9 @@ function isFollowUp(text) {
   const cue = /\b(it|its|it's|that|this|those|these|he|him|his|she|her|hers|they|them|their|there|current(ly)?|up.?to.?date|updated?|latest|newest|recent|now|today|more|again|instead|same|also|what about|how about|and the|not the|before|older?|then|thing|one|account|profile|page)\b/.test(t);
   const names = (text.match(/\b[A-Z][a-z]{2,}|\b[a-z]+\d+[a-z0-9_]*\b|@\w+/g) || []).filter(w => !/^(I|Show|Tell|Give|What|How|Why|When|Where|Who|Can|Could|Please|Now|Not|The|And|But|Bro|Yo|Hey)$/.test(w));
   const wantsLive = /\b(current(ly)?|up.?to.?date|updated?|latest|newest|recent|right now|today|this (week|month|year)|news)\b/.test(t);
-  return cue && names.length === 0 && (!!chat.lastTopic || wantsLive); // only when the last answer used live info, or this one asks for it
+  if (!cue || names.length || !(chat.lastTopic || wantsLive)) return false; // only when the last answer used live info, or this one asks for it
+  // 3.32.0: a question that stands on its own ("what's the weather in LA today") is not a follow-up, even with "today" in it (live: it was glued to the flight question before it)
+  return /\b(it|its|it's|that|this|those|these|he|him|his|she|her|they|them|their|there|same|more|again|instead|what about|how about|and the|not the|one)\b/.test(t) || !(/\b(?:in|at|near|for)\s+(?:[A-Z][A-Za-z]|(?:la|l\.a\.|nyc|ny|sf|dc|vegas|philly|oc|sd|chicago|seattle|miami|boston|houston|dallas|denver|atlanta|phoenix|austin|portland)\b)/.test(text) && decideTools(text).some(x => !['web', 'news', 'wiki', 'research'].includes(x[0])));
 }
 // 3.32.0: the common follow-ups that only swap the day or the place ("what about tomorrow?", "and in Chicago?", "how about this weekend")
 // are rewritten right here from the last lookup, instead of asking the free brain first (that call took ~4.5-5.3 s and used up a free turn)

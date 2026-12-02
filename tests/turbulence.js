@@ -91,6 +91,8 @@ const p = require('puppeteer-core'), fs = require('fs'), path = require('path');
     check('…the brain gets the Chicago weather as live info', /LIVE INFO/.test(prompts[prompts.length - 1]) && /Chicago/.test(prompts[prompts.length - 1]), prompts[prompts.length - 1].slice(0, 300));
     r = await ask('what about the Clippers');
     check('"what about the Clippers" (not a day or a place) is not rewritten locally', !/Understood as: "what's the weather/.test(r.steps), r.steps);
+    r = await ask("what's the weather in LA today");
+    check('a question that stands on its own ("what\'s the weather in LA today") is not treated as a follow-up', !r.calls.includes('rewrite') && !/Understood as/.test(r.steps), [r.calls, r.steps]);
   }
   // ---------- 3) Code mode: buttons that do nothing ----------
   const dir = path.join(__dirname, 'fixtures', 'apps'), files = fs.readdirSync(dir).filter(f => f.endsWith('.html'));
