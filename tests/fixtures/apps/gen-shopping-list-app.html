@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+<title>Shopping List</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f2;color:#24312b;font:16px system-ui,sans-serif}.app{max-width:520px;margin:auto;padding:28px 20px}h1{margin:8px 0 4px;font-size:30px}.sub{color:#718078;margin:0 0 24px}.form{display:flex;gap:8px;margin-bottom:20px}input{min-width:0;flex:1;padding:14px;border:1px solid #dce2dc;border-radius:12px;font:inherit;background:white}button{border:0;border-radius:12px;background:#287a54;color:white;font:inherit;font-weight:650;padding:0 20px;cursor:pointer}.list{display:grid;gap:9px}.item{display:flex;align-items:center;gap:12px;background:white;padding:14px;border-radius:12px;box-shadow:0 1px 3px #18342210}.item input{flex:0 0 22px;width:22px;height:22px;accent-color:#287a54}.name{flex:1;overflow-wrap:anywhere}.done .name{text-decoration:line-through;color:#99a39d}.del{background:transparent;color:#89948d;padding:6px 8px;font-size:20px}.empty{text-align:center;padding:36px 10px;color:#839087}
+</style>
+</head>
+<body>
+<main class="app">
+<h1>Shopping list</h1><p class="sub">Keep track of what you need.</p>
+<form class="form" id="form"><input id="entry" placeholder="Add an item…" autocomplete="off" aria-label="Shopping item"><button>Add</button></form>
+<section class="list" id="list"></section>
+</main>
+<script>
+const key='simple-shopping-list',list=document.querySelector('#list'),entry=document.querySelector('#entry');
+let items=JSON.parse(localStorage.getItem(key)||'[]');
+function save(){localStorage.setItem(key,JSON.stringify(items));render()}
+function render(){list.innerHTML='';if(!items.length){list.innerHTML='<div class="empty">Your list is empty. Add something above!</div>';return}items.forEach((item,i)=>{const row=document.createElement('div');row.className='item'+(item.done?' done':'');const check=document.createElement('input');check.type='checkbox';check.checked=item.done;check.setAttribute('aria-label','Mark '+item.name+' as '+(item.done?'needed':'bought'));check.onchange=()=>{items[i].done=check.checked;save()};const name=document.createElement('span');name.className='name';name.textContent=item.name;const del=document.createElement('button');del.className='del';del.textContent='×';del.setAttribute('aria-label','Remove '+item.name);del.onclick=()=>{items.splice(i,1);save()};row.append(check,name,del);list.append(row)})}
+document.querySelector('#form').onsubmit=e=>{e.preventDefault();const name=entry.value.trim();if(name){items.push({name,done:false});entry.value='';save();entry.focus()}};render();
+</script>
+</body>
+</html>

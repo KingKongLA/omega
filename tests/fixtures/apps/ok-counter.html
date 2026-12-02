@@ -1,0 +1,3 @@
+<!DOCTYPE html><html><head><title>Tap Counter</title><style>body{font-family:system-ui;text-align:center;padding:40px}#n{font-size:64px}</style></head><body>
+<div id="n">0</div><button id="t">Tap</button><button id="r">Reset</button><button id="s">Sound</button>
+<script>let n=0;const el=document.getElementById('n');document.getElementById('t').addEventListener('click',()=>{n++;el.textContent=n});document.getElementById('r').onclick=()=>{n=0;el.textContent=n};document.getElementById('s').onclick=()=>{};</script></body></html>

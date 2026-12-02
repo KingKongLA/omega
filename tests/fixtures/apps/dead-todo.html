@@ -1,0 +1,4 @@
+<!DOCTYPE html><html><head><title>To-do</title><style>body{font-family:system-ui;padding:20px}input{font-size:18px;padding:8px}</style></head><body>
+<h1>My to-do list</h1><input id="task" placeholder="New task"><button id="add">Add</button><ul id="list"></ul>
+<script>const list=document.getElementById('list'),task=document.getElementById('task');
+document.getElementById('add').addEventListener('submit',function(){if(!task.value)return;const li=document.createElement('li');li.textContent=task.value;list.appendChild(li);task.value=''});</script></body></html>

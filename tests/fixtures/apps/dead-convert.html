@@ -1,0 +1,3 @@
+<!DOCTYPE html><html><head><title>Miles to km</title><style>body{font-family:system-ui;padding:24px}</style></head><body>
+<h1>Miles to km</h1><input id="mi" type="number" placeholder="Miles"><button id="go">Convert</button>
+<script>const out=document.createElement('p');document.getElementById('go').onclick=function(){const v=parseFloat(document.getElementById('mi').value);if(isNaN(v))return;out.textContent=(v*1.609).toFixed(2)+' km'};</script></body></html>

@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.31.0';
+const VERSION = '3.32.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -792,6 +792,24 @@ function isFollowUp(text) {
   const wantsLive = /\b(current(ly)?|up.?to.?date|updated?|latest|newest|recent|right now|today|this (week|month|year)|news)\b/.test(t);
   return cue && names.length === 0 && (!!chat.lastTopic || wantsLive); // only when the last answer used live info, or this one asks for it
 }
+// 3.32.0: the common follow-ups that only swap the day or the place ("what about tomorrow?", "and in Chicago?", "how about this weekend")
+// are rewritten right here from the last lookup, instead of asking the free brain first (that call took ~4.5-5.3 s and used up a free turn)
+const FU_DAY = '(?:today|tonight|tomorrow(?: (?:morning|afternoon|evening|night))?|tmrw|this (?:weekend|week|morning|afternoon|evening)|next (?:week|weekend|month|(?:mon|tues|wednes|thurs|fri|satur|sun)day)|(?:on )?(?:mon|tues|wednes|thurs|fri|satur|sun)day(?: night)?|right now|now|later today)';
+const FU_TIME = new RegExp(`^${FU_DAY}$`, 'i'), FU_TIME_IN = new RegExp(`\\b${FU_DAY}\\b`, 'gi');
+const PLACE_TOPIC = /\b(weather|forecast|rain(ing)?|snow(ing)?|temperature|temp|hot|cold|humid|windy|sunrise|sunset|time is it|events?|things to do|concerts?|shows?|comedy|hotels?|restaurants?|places to eat|gas prices?|traffic|air quality|aqi|surf|waves|tides?|happening)\b/i;
+function localFollowUp(text) {
+  if (!chat || !chat.lastQ) return '';
+  const m = String(text).trim().match(/^(?:ok(?:ay)?,? |so |but |yo |bro |hmm,? )?(?:(?:and )?(?:what|how) about|and)\s+(.{2,40}?)\s*[?.!]*$/i);
+  if (!m) return '';
+  const x = m[1].trim().replace(/^the (?=weekend)/i, 'this '), base = chat.lastQ;
+  if (FU_TIME.test(x)) return (base.replace(FU_TIME_IN, ' ').replace(/\s+/g, ' ').trim() + ' ' + x).trim();
+  const pm = x.match(/^(?:in|at|near|around)\s+(.+)$/i), al = k => PLACE_ALIASES[k.toLowerCase()] || AIRPORT_CITY[k.toLowerCase()];
+  let place = pm ? pm[1] : (x.split(/\s+/).length <= 3 && PLACE_TOPIC.test(base) && (/^[A-Z][a-z]/.test(x) || al(x)) ? x : '');
+  if (!place || NOT_PLACE.test(place) || !PLACE_TOPIC.test(base)) return '';
+  let done = false; const re = new RegExp(`\\b(in|at|near|around)\\s+([A-Za-z][A-Za-z.'-]*(?:\\s+[A-Za-z][A-Za-z.'-]*){0,2}?)(?=\\s+(?:${FU_DAY}|on|for|and|with|under|this|next|rn)\\b|\\s*[?.!,]|\\s*$)`, 'gi');
+  const b2 = base.replace(re, (all, prep, p0) => { if (done || NOT_PLACE.test(p0)) return all; done = true; return `${prep} ${place}`; });
+  return b2 !== base ? b2 : base + ' in ' + place;
+}
 async function standaloneQuery(text, ui) {
   const prev = prevUserText(), lastA = chat.turns.filter(t => t.role === 'assistant').slice(-1)[0];
   let q = '';
@@ -1186,6 +1204,29 @@ function namesOf(t) {
   return out;
 }
 const FLIGHT_WHEN = { test: t => FLIGHT_CTX.test(t) && !/\b(cheap(est)?|price|cost|how much|book(ing)?|deals?|tickets?|fares?|airfare)\b/i.test(t) && (!!flightNo(t) || (BOARD_RE.test(t) && !!airportOf(t))) };
+// 3.32.0: Turbulence (Sorapuff, free, no key): "will my flight LAX to JFK tomorrow at 9am be bumpy", "turbulence to Miami on Friday"
+// NOAA GFS clear-air turbulence index + live SIGMET warnings, by phase of flight, up to 3 days ahead.
+const TURB_WHEN = { test: t => (/\bturbulen(ce|t)\b|\bbumpy\b[\s\S]{0,40}\b(flights?|plane|ride|trip|air)\b|\b(flights?|plane)\b[\s\S]{0,60}\bbumpy\b|\bbumps?\b[\s\S]{0,25}\b(flights?|plane)\b|\bsmooth (flight|ride)\b[\s\S]{0,40}\b(to|from)\b/i.test(t) || (/\b(bumpy|bumps|smooth)\b/i.test(t) && !!flightNo(t))) && !/\b(what (causes|is|are)|why (is|are|do|does|did)|how (does|do|bad|dangerous|common)|is turbulence (dangerous|safe|bad|normal|scary)|scared|afraid|anxious|nervous about|tips?|explain|meaning|define|story|poem|song|caption|joke|in (a|my) (relationship|life))\b/i.test(t) };
+const AIRPORT_CITY = { 'los angeles': 'LAX', la: 'LAX', 'new york': 'JFK', nyc: 'JFK', ny: 'JFK', chicago: 'ORD', miami: 'MIA', 'las vegas': 'LAS', vegas: 'LAS', 'san francisco': 'SFO', sf: 'SFO', seattle: 'SEA', dallas: 'DFW', atlanta: 'ATL', denver: 'DEN', boston: 'BOS', honolulu: 'HNL', hawaii: 'HNL', maui: 'OGG', orlando: 'MCO', phoenix: 'PHX', houston: 'IAH', 'san diego': 'SAN', portland: 'PDX', 'salt lake city': 'SLC', washington: 'IAD', dc: 'DCA', philadelphia: 'PHL', philly: 'PHL', london: 'LHR', paris: 'CDG', tokyo: 'HND', cancun: 'CUN', 'mexico city': 'MEX', toronto: 'YYZ', vancouver: 'YVR', sacramento: 'SMF', austin: 'AUS', nashville: 'BNA', 'new orleans': 'MSY' };
+const airportFor = p => { const s = String(p || '').trim().replace(/\s+(international|intl|airport)$/i, ''); if (/^[A-Z]{3,4}$/.test(s)) return s; const k = s.toLowerCase(); return AIRPORT_CITY[k] || (/^[a-z]{3}$/i.test(s) && !NOT_AIRPORT.has(k) ? s.toUpperCase() : s); };
+function turbArgs(t) { // { origin, destination, departure_local } or null (then the brain fills it in, or asks)
+  const s = String(t).replace(/[?!]+/g, ' '), END = '(?=\\s+(?:on|at|this|next|tomorrow|today|tonight|in the|around|leaving|departing|be|gonna|going|is|was|will|flight|tmrw|tmr|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*|\\d)\\b|\\s*[,.]|\\s*$)';
+  const PL = "([A-Za-z][A-Za-z .'-]{1,30}?)";
+  let m = s.match(new RegExp(`\\bfrom ${PL} to ${PL}${END}`, 'i')) || s.match(/\b([A-Z]{3})\s*(?:to|-|→|>)\s*([A-Z]{3})\b/) || s.match(new RegExp(`\\b([A-Z]{3}) to ${PL}${END}`));
+  let o = m && m[1], d = m && m[2];
+  if (!m) { const m2 = s.match(new RegExp(`\\b(?:to|into) ${PL}${END}`, 'i')); if (!m2 || NOT_PLACE.test(m2[1]) || /^(be|get|go|fly|the airport)$/i.test(m2[1].trim())) return null; d = m2[1]; o = profile.city || 'Los Angeles'; }
+  o = airportFor(o); d = airportFor(d); if (!o || !d || o.toLowerCase() === d.toLowerCase()) return null;
+  const low = s.toLowerCase(), day = dayOf(low.replace(/\b(tmrw|tmr)\b/g, 'tomorrow')) || (/\bweekend\b/.test(low) ? dayOf('saturday') : null); let hh = null, mm = 0, tm;
+  if ((tm = low.match(/\b(\d{1,2})(?::(\d\d))?\s*(am|pm|a\.m\.|p\.m\.)/))) { hh = +tm[1] % 12 + (/^p/.test(tm[3]) ? 12 : 0); mm = +(tm[2] || 0); }
+  else if ((tm = low.match(/\b(?:at|around|leaving|departs?|takes? off)\s+(\d{1,2}):(\d\d)\b/))) { hh = +tm[1]; mm = +tm[2]; }
+  else if (/\bnoon\b/.test(low)) hh = 12; else if (/\bred-?eye\b|\btonight\b/.test(low)) hh = 22; else if (/\bmorning\b/.test(low)) hh = 8; else if (/\bafternoon\b/.test(low)) hh = 14; else if (/\bevening\b/.test(low)) hh = 18;
+  if (!day && hh == null) return null; // no day and no time: let the brain ask once
+  const now = new Date(), base = day || new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (hh == null) { hh = 12; if (base.toDateString() === now.toDateString() && now.getHours() >= 11) { hh = Math.min(23, now.getHours() + 1); } }
+  const x = new Date(base.getFullYear(), base.getMonth(), base.getDate(), hh, mm); if (!day && x < now) x.setDate(x.getDate() + 1); // "at 9pm" already passed today → tomorrow
+  const p2 = n => String(n).padStart(2, '0');
+  return { origin: o, destination: d, departure_local: `${x.getFullYear()}-${p2(x.getMonth() + 1)}-${p2(x.getDate())}T${p2(x.getHours())}:${p2(x.getMinutes())}` };
+}
 const CONNECTOR_CATALOG = [
   { name: 'Exa', icon: '🔎', url: 'https://mcp.exa.ai/mcp', desc: 'Smart web search: OMEGA uses it with its own search for better, fresher results', web: true },
   { name: 'Hugging Face', icon: '🤗', url: 'https://huggingface.co/mcp', desc: 'Find AI models, datasets and apps on Hugging Face (add your hf_ token for your account)' },
@@ -1197,7 +1238,7 @@ const CONNECTOR_CATALOG = [
   { name: 'Firecrawl', icon: '🔥', url: 'https://mcp.firecrawl.dev/mcp', keyUrl: 'https://mcp.firecrawl.dev/v2/mcp', keyNote: 'Free a few times a day; for more, paste your Firecrawl key (firecrawl.dev)', desc: 'Reads and searches websites, even tricky pages' },
   { name: 'Tavily', icon: '🧭', url: 'https://mcp.tavily.com/mcp/?tavilyApiKey={key}', needsKey: 'Paste your free Tavily key (tavily.com → API keys)', desc: 'Search made for AI: news, research and facts with sources' },
   { name: 'Trivago', icon: '🏨', url: 'https://mcp.trivago.com/mcp', desc: 'Hotels: live prices from the big booking sites for any city and dates', when: /\b(hotels?|motels?|resorts?|hostels?|airbnb|places? to stay|where (should|can|to) (i|we) stay|accommodations?|lodging|book a room)\b/i, defaults: { country: 'US', currency: 'USD', language: 'EN_US' }, drop: ['system_message', 'main_image', 'deal_url', 'price_attributes', 'latitude', 'longitude', 'accommodation_id', 'arrival', 'departure'], max: 8000 },
-  { name: 'Kiwi.com', icon: '✈️', url: 'https://mcp.kiwi.com', desc: 'Flights: cheapest and fastest flights between any two cities, with booking links', when: { test: t => /\b(flights?|fly(ing)? (to|from|out)|plane tickets?|airfare|air fare|cheap(est)? (tickets? )?to)\b/i.test(t) && !FLIGHT_WHEN.test(t) }, defaults: { currency: 'USD', locale: 'en' }, bare: true, hide: /feedback/i, drop: ['imageId', 'id', 'searchTimeMs', 'fromName', 'toName', 'fromCountry', 'toCountry', 'fromCity', 'toCity', 'cabinClass', 'durationSeconds'], max: 7000 },
+  { name: 'Kiwi.com', icon: '✈️', url: 'https://mcp.kiwi.com', desc: 'Flights: cheapest and fastest flights between any two cities, with booking links', when: { test: t => /\b(flights?|fly(ing)? (to|from|out)|plane tickets?|airfare|air fare|cheap(est)? (tickets? )?to)\b/i.test(t) && !FLIGHT_WHEN.test(t) && !TURB_WHEN.test(t) }, defaults: { currency: 'USD', locale: 'en' }, bare: true, hide: /feedback/i, drop: ['imageId', 'id', 'searchTimeMs', 'fromName', 'toName', 'fromCountry', 'toCountry', 'fromCity', 'toCity', 'cabinClass', 'durationSeconds'], max: 7000 },
   { name: 'AgentDeals', icon: '🛒', url: 'https://agentdeals.app/mcp', desc: 'Shopping: compare prices at Amazon, Walmart, Target, Best Buy, Costco and 160+ stores, plus today\'s best deals', when: { test: t => /^(?![\s\S]*\b(stocks?|shares?|bitcoin|btc|ethereum|eth|crypto|coins?|flights?|plane|hotels?|gas prices?|rent|tickets?)\b)[\s\S]*\b(cheapest|best price|lowest price|price (of|for|on)|prices (of|for|on)|how much (is|are|does|do|for)|deals? (on|for)|best deals?|on sale|black friday|cyber monday|where (can|should|do|to) (i )?buy|compare prices|shopping for|worth buying|buy (a|an|the|some|new))\b/i.test(t) && !USED_CAR_WHEN.test(t) }, defaults: { limit: 8 }, drop: ['image', 'as_of', 'parsed', 'complete', 'stale', 'degraded', 'affiliate'], max: 6000 },
   { name: "What's Up In", icon: '🎟️', url: 'https://whatsupin.ai/mcp', desc: 'Events: concerts, comedy, festivals, food, sports and free things to do in LA and 35+ big cities', when: /^(?![\s\S]*\b(tv|netflix|hulu|episodes?|current events|news)\b)([\s\S]*\b(events?|concerts?|shows?|gigs?|festivals?|comedy|stand-?up|parties|party|nightlife|live music|exhibits?|markets?)\b[\s\S]*\b(tonight|today|tomorrow|this (week|weekend|month|friday|saturday|sunday)|next (week|weekend)|in [a-z]{2,}|near|around)\b|[\s\S]*\b(things|stuff|something fun) to do\b|[\s\S]*\bwhat'?s (happening|going on)\b)/i, defaults: { limit: 10 }, hide: /list_cities|get_city|get_event/, drop: ['sources', 'first_seen', 'last_seen', 'last_fetched', 'changed', 'posted_by_sources', 'rv', 'id', 'region', 'categories', 'searched', 'guidance', 'briefing_url', 'data_generated', 'coverage', 'attribution', 'by_day', 'search'], max: 6000 },
   { name: 'Sports Live', icon: '🏈', url: 'https://sports-scores-mcp.sigrunner.workers.dev/mcp', desc: 'Sports extras: injury reports, betting odds and spreads, matchup form and the latest league news (NFL, NBA, MLB, NHL, soccer, college, UFC)', when: SPORTS_EXTRA, hide: /list_sports|list_odds_leagues/, defaults: { limit: 12 }, drop: ['field_safety', 'see_also', 'served_at_utc', 'source_timestamp', 'league_id', 'season', 'round', 'source_updated_utc', 'data_age_seconds', 'status_raw', 'source', 'provider', 'freshest_data_age_seconds'], max: 6000 },
@@ -1207,6 +1248,7 @@ const CONNECTOR_CATALOG = [
   { name: 'Is it down?', icon: '🚦', url: 'https://whatsdownnow.com/mcp', desc: 'Is it down? Live status of 280 apps, games and sites (Instagram, TikTok, Discord, PlayStation, Xbox, Fortnite, ChatGPT, banks…) from their official status pages, a live check and user reports', when: { test: t => DOWN_WHEN.test(t) && !!downName(t) }, direct: true, hide: /alert|report_issue|request_service|check_stack/, max: 4000 },
   { name: 'TikTok', icon: '🎵', url: 'https://viewoo.co/api/mcp', desc: 'Live TikTok numbers: any public account\'s followers, likes and bio, its newest videos with views, and its stories (read-only, no TikTok login)', when: { test: t => TIKTOK_WHEN.test(t) && !DOWN_WHEN.test(t) && !TIKTOK_MAKE.test(t) }, direct: true, hide: /resolve_url/, max: 5000 },
   { name: 'Flight status', icon: '🛫', url: 'https://www.airportia.com/mcp', desc: 'Is my flight on time? Live status of any flight by its number (gate, terminal, delays, where the plane is now) and live departures and arrivals boards for any airport (Airportia)', when: FLIGHT_WHEN, direct: true, hide: /^search$/, max: 5000 },
+  { name: 'Turbulence', icon: '🌬️', url: 'https://mcp.sorapuff.app/mcp', desc: 'Will my flight be bumpy? Turbulence forecast for any flight up to 3 days ahead: climb, cruise and landing, the bumpier stretches and live warnings (Sorapuff, from NOAA weather data)', when: TURB_WHEN, direct: true, max: 4000 },
   { name: 'Used cars', icon: '🚘', url: 'https://everylot.com/mcp', desc: 'Used cars for sale at real dealers near you: asking prices and miles, what a model usually sells for, and this week\'s biggest price drops (Everylot)', when: USED_CAR_WHEN, direct: true, hide: /^(search|fetch)$/, max: 5000 },
   { name: 'Group links', icon: '🎁', url: 'https://150ct.com/mcp', desc: 'Makes free share links, no sign-up: Secret Santa name draw, potluck sign-up sheet, "when works?" date poll, split the bill, gift registry, football squares, golf scorecard (150ct.com). It only makes the link, you send it', when: GROUP_WHEN, direct: true, final: true, hide: /cups_to_grams|compare_time_zones/, max: 3000 },
   { name: 'My PC', icon: '💻', url: '', bridge: true, needsKey: 'Start OMEGA Bridge on your Windows PC (free helper, see the guide in OMEGA\'s GitHub, folder bridge). Then scan the QR code it shows with your iPhone camera, or paste its pairing link here.', desc: 'OMEGA Bridge: look at files and the screen on your PC, save files, run commands and use a real browser there (open, click, type), only when you tap Allow (changes also ask "Are you sure?")' },
@@ -1320,6 +1362,27 @@ CONNECTOR_CATALOG.find(c => c.name === 'Flight status').guess = t => {
 CONNECTOR_CATALOG.find(c => c.name === 'Flight status').format = t => {
   const s = String(t || '').replace(/\?utm_[^\s)]*/g, '').trim(); if (!s || /^\s*[[{]/.test(s)) return '';
   const L = s.split('\n').filter(l => l.trim()); return '🛫 ' + L.slice(0, 16).join('\n') + (L.length > 16 ? '\n…' : '');
+};
+CONNECTOR_CATALOG.find(c => c.name === 'Turbulence').guess = t => {
+  const a = turbArgs(t); if (a) return { tool: 'get_flight_turbulence', args: a };
+  const f = flightNo(t); if (!f) return null;
+  // "will AA100 be bumpy": look the flight up first (Airportia, free), then ask for its turbulence: no "where from? what time?" question back
+  return { tool: 'get_flight_turbulence', args: {}, prep: async () => turbFromFlight(t, await mcpDirect('https://www.airportia.com/mcp', 'flight_status', { flight_number: f }, 12000)) };
+};
+function turbFromFlight(t, fs) { // Airportia's text → turbulence args (same scheduled time, on the day you asked about)
+  const dep = String(fs).match(/\nDeparts [^\n]*?\(([A-Z]{3})\): scheduled \w{3} (\d{1,2}) (\w{3}) (\d{1,2}):(\d\d)/), arr = String(fs).match(/\nArrives [^\n]*?\(([A-Z]{3})\)/);
+  if (!dep || !arr) throw new Error("couldn't find that flight's route");
+  const now = new Date(), mo = MONTHS.indexOf(dep[3].toLowerCase().slice(0, 3)); let x = new Date(now.getFullYear(), mo, +dep[2], +dep[4], +dep[5]);
+  if (x - now > 200 * 864e5) x.setFullYear(x.getFullYear() - 1); else if (now - x > 200 * 864e5) x.setFullYear(x.getFullYear() + 1);
+  const day = dayOf(String(t).toLowerCase().replace(/\b(tmrw|tmr)\b/g, 'tomorrow'));
+  if (day) x = new Date(day.getFullYear(), day.getMonth(), day.getDate(), x.getHours(), x.getMinutes());
+  else if (/\b(landed|en-route|arriving in|departed)\b/i.test(fs) || x < now) x.setDate(x.getDate() + 1); // that one already left: the next one
+  const p2 = n => String(n).padStart(2, '0');
+  return { origin: dep[1], destination: arr[1], departure_local: `${x.getFullYear()}-${p2(x.getMonth() + 1)}-${p2(x.getDate())}T${p2(x.getHours())}:${p2(x.getMinutes())}` };
+}
+CONNECTOR_CATALOG.find(c => c.name === 'Turbulence').format = t => {
+  const s = String(t || '').trim(); if (!s || /^\s*[[{]/.test(s)) return '';
+  const L = s.split('\n').filter(l => l.trim()); return '🌬️ Turbulence forecast: ' + L.slice(0, 12).join('\n') + (L.length > 12 ? '\n…' : '');
 };
 CONNECTOR_CATALOG.find(c => c.name === 'Used cars').guess = t => {
   const low = t.toLowerCase(), car = carOf(t), st = stateOf(t);
@@ -1522,16 +1585,16 @@ async function routedTools(text, qtext, ui) {
   // clearly asked for a simple connector (GTA 6, what to wear...): go straight there, no extra "which tool?" brain call (one less wait)
   const directs = strong.map(n => P.conn.find(x => x.name === n)).filter(c => c && connOf(c).direct && connOf(c).guess);
   if (directs.length && directs.length === strong.length) {
-    const g = []; for (const c of directs) { const gu = connOf(c).guess(text), cd = gu && cands.find(x => x.id === `c:${c.id}:${gu.tool}`); if (cd) g.push([cd, gu.args]); }
-    if (g.length) return g.map(([c, a]) => [c.id, () => c.run(a || {}), `🧩 Using ${c.label}`]);
+    const g = []; for (const c of directs) { const gu = connOf(c).guess(text), cd = gu && cands.find(x => x.id === `c:${c.id}:${gu.tool}`); if (cd) g.push([cd, gu.args, gu.prep]); }
+    if (g.length) return g.map(([c, a, prep]) => [c.id, async () => c.run(prep ? await prep() : a || {}), `🧩 Using ${c.label}`]);
   }
   let picked = await ask1();
   for (let i = 0; !picked && strong.length && i < 2 && !stopFlag; i++) { if (ui) step(ui, '🧩 Asking again (the free brain was busy)'); await sleep(2500 + i * 2500); cloudCoolUntil = 0; picked = await ask1(); } // you clearly asked for it: don't give up after one busy answer
   if ((!picked || !picked.length) && strong.length) { // you clearly asked for it but the brain didn't pick: go straight there with a simple guess
-    const g = []; for (const n of strong) { const c = P.conn.find(x => x.name === n), gu = c && connOf(c).guess && connOf(c).guess(text), cd = gu && cands.find(x => x.id === `c:${c.id}:${gu.tool}`); if (cd) g.push({ id: cd.id, args: gu.args }); }
+    const g = []; for (const n of strong) { const c = P.conn.find(x => x.name === n), gu = c && connOf(c).guess && connOf(c).guess(text), cd = gu && cands.find(x => x.id === `c:${c.id}:${gu.tool}`); if (cd) g.push({ id: cd.id, args: gu.args, prep: gu.prep }); }
     if (g.length) picked = g;
   }
-  return (picked || []).map(x => { const c = cands.find(c => c.id === x.id); return [c.id, () => c.run(x.args && typeof x.args === 'object' ? x.args : {}), `🧩 Using ${c.label}`]; });
+  return (picked || []).map(x => { const c = cands.find(c => c.id === x.id); return [c.id, async () => c.run(x.prep ? await x.prep() : x.args && typeof x.args === 'object' ? x.args : {}), `🧩 Using ${c.label}`]; });
 }
 // ---- the Plug-ins screen ----
 function renderPlugins() {
@@ -2296,19 +2359,25 @@ function selfTest(code, ms = 2600) {
 window.addEventListener('error',function(e){errs.push(String(e.message||'script error')+(e.lineno?' (line '+e.lineno+')':''))});
 window.addEventListener('unhandledrejection',function(e){errs.push('Promise error: '+String(e.reason&&e.reason.message||e.reason))});
 var ce=console.error;console.error=function(){errs.push('console.error: '+[].map.call(arguments,String).join(' '));try{ce.apply(console,arguments)}catch(e){}};
-window.alert=window.confirm=window.prompt=function(){return ''};
-window.addEventListener('load',function(){setTimeout(function(){try{
-var b=[].slice.call(document.querySelectorAll('button,input[type=button],[onclick]')).slice(0,10).concat([].slice.call(document.querySelectorAll('[class*=cell],[class*=card],[class*=tile],[class*=key],[class*=mole],[class*=square]')).slice(0,6));b.forEach(function(x){try{x.click()}catch(e){errs.push(String(e.message))}});
+var acts=0,loops=0;window.addEventListener('submit',function(e){e.preventDefault()});window.alert=window.confirm=window.prompt=function(){acts++;return ''};
+try{['setTimeout','setInterval','requestAnimationFrame','fetch','open'].forEach(function(n){var o=window[n];if(o)window[n]=function(){acts++;if(n==='setInterval'||n==='requestAnimationFrame')loops++;return o.apply(window,arguments)}});var P=window.CanvasRenderingContext2D&&CanvasRenderingContext2D.prototype;if(P)['fillRect','clearRect','strokeRect','fillText','strokeText','drawImage','fill','stroke','putImageData'].forEach(function(n){var o=P[n];if(o)P[n]=function(){acts++;return o.apply(this,arguments)}});var M=window.HTMLMediaElement&&HTMLMediaElement.prototype;if(M&&M.play){var mp=M.play;M.play=function(){acts++;try{return mp.apply(this,arguments)}catch(e){}}}if(window.AudioContext){var ao=AudioContext.prototype.createOscillator;if(ao)AudioContext.prototype.createOscillator=function(){acts++;return ao.apply(this,arguments)}}var ls=window.localStorage;if(ls&&ls.setItem){var si=ls.setItem;ls.setItem=function(){acts++;return si.apply(ls,arguments)}}}catch(e){}
+window.addEventListener('load',function(){setTimeout(function(){var dead=[],tried=0,mo=null;try{
+[].forEach.call(document.querySelectorAll('input:not([type]),input[type=text],input[type=search],input[type=number],textarea'),function(i){try{if(!i.value&&!i.disabled&&!i.readOnly){i.value=i.type==='number'?'5':'Test';i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}))}}catch(e){}});
+try{mo=new MutationObserver(function(){});mo.observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true})}catch(e){}
+var chk0=function(x){return !loopy&&ACT.test(String(x.innerText||x.value||'').trim())},loopy=loops>0,ACT=/^((start|play|begin|roll|flip|spin|shuffle|deal|generate|new|get|draw|pick|add|calculate|calc|compute|convert|count|increment|tap|click)( [a-z0-9 ]{1,18})?|[0-9])[!.]?$/i,SKIP=/sound|music|mute|audio|share|copy|print|download|full ?screen|install|help|info|about|close|back|menu|settings|log ?in|sign/i;
+var vals=function(){return [].map.call(document.querySelectorAll('input,textarea,select'),function(i){return i.value+(i.checked?'1':'0')}).join('|')+location.hash};
+var b=[].slice.call(document.querySelectorAll('button,input[type=button],[onclick]')).slice(0,10);b.forEach(function(x){var v0=chk0(x)?vals():'';var lab=String(x.innerText||x.value||x.getAttribute('aria-label')||x.title||'').replace(/[^\\w +#]/g,' ').replace(/\\s+/g,' ').trim(),chk=!loopy&&!x.disabled&&x.isConnected&&x.offsetParent!==null&&ACT.test(lab)&&!SKIP.test(lab),e0=errs.length;if(mo)mo.takeRecords();acts=0;try{x.click()}catch(e){errs.push(String(e.message))}if(chk){tried++;var did=acts>0||(mo&&mo.takeRecords().length>0)||errs.length>e0||vals()!==v0;if(!did)dead.push(lab)}});
+[].slice.call(document.querySelectorAll('[class*=cell],[class*=card],[class*=tile],[class*=key],[class*=mole],[class*=square]')).slice(0,6).forEach(function(x){try{x.click()}catch(e){errs.push(String(e.message))}});
 var el=document.querySelector('canvas')||document.body,r=el.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
 var tch=null;try{tch=new Touch({identifier:1,target:el,clientX:cx,clientY:cy,pageX:cx,pageY:cy})}catch(e){}
 ['touchstart','touchend','mousedown','mouseup','click'].forEach(function(t){try{var isT=t.indexOf('touch')===0;if(isT&&!tch)return;var ev=isT?new TouchEvent(t,{bubbles:true,cancelable:true,touches:t==='touchend'?[]:[tch],targetTouches:t==='touchend'?[]:[tch],changedTouches:[tch]}):new MouseEvent(t,{bubbles:true,clientX:cx,clientY:cy});el.dispatchEvent(ev)}catch(e){}});
 ['Space','ArrowUp','ArrowLeft','ArrowRight','Enter'].forEach(function(k){try{document.dispatchEvent(new KeyboardEvent('keydown',{key:k===' '?' ':k,code:k,bubbles:true}))}catch(e){}});
-}catch(e){errs.push(String(e.message))}setTimeout(function(){send({done:1,errs:errs.slice(0,5),buttons:document.querySelectorAll('button,input,canvas,[onclick]').length})},900)},1000)});})();<\/script>`;
+}catch(e){errs.push(String(e.message))}setTimeout(function(){send({done:1,errs:errs.slice(0,5),dead:dead.slice(0,3),tried:tried,buttons:document.querySelectorAll('button,input,canvas,[onclick]').length})},900)},1000)});})();<\/script>`;
     const html = withShim(/<head[^>]*>/i.test(code) ? code.replace(/<head[^>]*>/i, m => m + probe) : probe + code);
-    const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
+    const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts allow-forms'); f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1; // forms on, like the real player (a form's own "Add" button must work); the probe stops the page from reloading
     f.style.cssText = 'position:fixed;left:-10000px;top:0;width:390px;height:700px;opacity:0;pointer-events:none;border:0';
     let fin = false; const done = r => { if (fin) return; fin = true; removeEventListener('message', on); clearTimeout(t); f.remove(); res(r); };
-    const on = e => { const d = e.data; if (d && d.omegaTest === id && e.source === f.contentWindow) done({ errs: d.errs || [], parts: d.buttons || 0 }); };
+    const on = e => { const d = e.data; if (d && d.omegaTest === id && e.source === f.contentWindow) done({ errs: [...(d.errs || []), ...(d.dead || []).map(l => `BUTTON: tapping the "${clip(l, 30)}" button does nothing (nothing changes on the screen, no error). Make it work.`)], parts: d.buttons || 0, tried: d.tried || 0, dead: d.dead || [] }); };
     addEventListener('message', on);
     const t = setTimeout(() => done({ errs: [], parts: -1, timeout: true }), ms + 4000);
     f.srcdoc = html; document.body.appendChild(f);
@@ -2374,6 +2443,7 @@ async function testAndFix(ui, turn) {
   const issues0 = safetyIssues(m[2]); step(ui, issues0.length ? `🔒 Safety check: ${issues0.length} thing${issues0.length > 1 ? 's' : ''} to fix` : '🔒 Safety check: no keys in the code, no trackers, nothing that breaks the rules');
   ui.wt.textContent = '🧪 Testing the app…'; step(ui, '🧪 Testing the app: opening it and tapping its buttons');
   let r = await selfTest(m[2]); r.errs = [...r.errs, ...issues0];
+  if (r.tried) step(ui, `🧪 Tapped ${r.tried} button${r.tried === 1 ? '' : 's'}: ${r.dead.length ? `${r.tried > r.dead.length ? `${r.tried - r.dead.length} work, ` : ''}"${clip(r.dead[0], 30)}" does nothing` : r.tried === 1 ? 'it works' : `all ${r.tried} work`}`);
   const safeNote = () => turn.safety && turn.safety.length ? ` 🔒 For safety OMEGA also ${turn.safety.join(', ')}.` : '';
   if (!r.errs.length) { step(ui, '✅ It runs with no errors'); badge((r.timeout ? '🧪 Tested: it loads (OMEGA could not finish the tap test).' : '✅ OMEGA tested it: it opens and reacts to taps with no errors.') + safeNote()); ui.wt.textContent = 'Tested the app'; turn.tested = 'ok'; return; }
   if (cloudOn() && !stopFlag) {
@@ -2395,13 +2465,13 @@ async function testAndFix(ui, turn) {
       turn.text = turn.text.replace(m[0], () => '```html\n' + code + (code.endsWith('\n') ? '' : '\n') + '```'); render(ui.ans, turn.text);
       const how = quickN === rounds ? ` (changed ${changed} line${changed === 1 ? '' : 's'})` : '';
       const what = issues0.length && issues0.length === r.errs.length ? (rounds > 1 || issues0.length > 1 ? 'safety problems' : 'a safety problem') : rounds > 1 ? 'bugs' : 'a bug';
-      badge((errs.length ? `🛠 OMEGA fixed some problems it found${how}. One may be left: ${clip(errs[0].replace(/^(SAFETY|LEGAL|WEBSITE): /, ''), 120)}` : `✅ OMEGA found ${what} while testing and fixed ${/s$/.test(what) ? 'them' : 'it'}${how}. It now runs with no errors and passes the safety check.`) + safeNote());
+      badge((errs.length ? `🛠 OMEGA fixed some problems it found${how}. One may be left: ${clip(errs[0].replace(/^(SAFETY|LEGAL|WEBSITE|BUTTON): /, ''), 120)}` : `✅ OMEGA found ${what} while testing and fixed ${/s$/.test(what) ? 'them' : 'it'}${how}. It now runs with no errors and passes the safety check.`) + safeNote());
       ui.wt.textContent = 'Tested and fixed the app'; turn.tested = errs.length ? 'partly' : 'fixed'; turn.fixRounds = rounds; return;
     }
   }
-  const sf = /^(SAFETY|LEGAL|WEBSITE): /.test(r.errs[0]); const b = badge(sf ? `🔒 Safety check: ${clip(r.errs[0].replace(/^(SAFETY|LEGAL|WEBSITE): /, ''), 160)} ` : `⚠️ While testing, OMEGA saw an error: ${clip(r.errs[0], 140)} `, 'warn');
+  const sf = /^(SAFETY|LEGAL|WEBSITE): /.test(r.errs[0]), bt = /^BUTTON: /.test(r.errs[0]) && r.dead.length; const b = badge(sf ? `🔒 Safety check: ${clip(r.errs[0].replace(/^(SAFETY|LEGAL|WEBSITE): /, ''), 160)} ` : bt ? `🧪 OMEGA tested it: it opens with no errors, but tapping "${clip(r.dead[0], 30)}" did nothing. ` : `⚠️ While testing, OMEGA saw an error: ${clip(r.errs[0], 140)} `, 'warn');
   const fixBtn = document.createElement('button'); fixBtn.className = 'btn'; fixBtn.textContent = '🛠 Fix it'; b.appendChild(fixBtn);
-  fixBtn.onclick = () => { if (busy) return; $('#codeChip').setAttribute('aria-pressed', 'true'); inp.value = `Fix this ${sf ? 'safety problem' : 'error'} in the app: ${clip(r.errs[0].replace(/^(SAFETY|LEGAL|WEBSITE): /, ''), 200)}`; grow(); send(); };
+  fixBtn.onclick = () => { if (busy) return; $('#codeChip').setAttribute('aria-pressed', 'true'); inp.value = `Fix this ${sf ? 'safety problem' : bt ? 'problem' : 'error'} in the app: ${clip(r.errs[0].replace(/^(SAFETY|LEGAL|WEBSITE|BUTTON): /, ''), 200)}`; grow(); send(); };
   ui.wt.textContent = 'Tested the app: found an error'; turn.tested = 'error';
 }
 
@@ -3236,7 +3306,7 @@ async function send(opts = {}) {
     if (/^(what'?s|whats|what is|what was|what'?s|do you know|do you remember|remember|you remember|tell me)\s+my name\b|^who am i\b|\bwhat(?:'?s| is| was) my name\b/i.test(text) && profile.name) { turn.text = `Your name is ${profile.name}.`; render(ui.ans, turn.text); return; }
     // "what can you do?": a real list of OMEGA's abilities (the brain itself doesn't know them)
     if (!att && /^(?:yo |hey |so |ok |omega,? )*(?:what can (?:you|omega) do|what (?:are|r) (?:your|omega'?s) (?:features|abilities|skills)|what do you do|how do i use (?:you|omega|this)|help|what can i (?:ask|do with) (?:you|omega|this))\??$/i.test(text.trim())) {
-      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, 🪂 Fortnite item shop and news, 📜 on this day in history and famous birthdays, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, 🚦 Is it down? (is Instagram, PSN or Discord down right now), 🎵 TikTok (live followers and newest videos of any public account), 🛫 Flight status (\"is AA100 on time\", \"LAX departures\"), 🚘 Used cars (\"how much is a used honda civic\", \"used tacomas near me under 25k\", this week\'s car price drops), 🎁 Group links (\"make a secret santa for me, Mom, Dad and Ana\", potluck sheets, \"when works?\" polls, split the bill), and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\", \"run node app.js on my PC\" or \"open youtube.com in my browser on my PC and search lofi\" (a real browser window: I open pages, scroll, click, type and pick from dropdowns for you). I ask before every step, and saving, running, clicking or typing also asks \"Are you sure?\". OMEGA asks before every action.
+      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, 🪂 Fortnite item shop and news, 📜 on this day in history and famous birthdays, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, 🚦 Is it down? (is Instagram, PSN or Discord down right now), 🎵 TikTok (live followers and newest videos of any public account), 🛫 Flight status (\"is AA100 on time\", \"LAX departures\"), 🌬️ Turbulence (\"will my flight LAX to JFK tomorrow at 9am be bumpy\", \"is AA100 gonna be bumpy\"), 🚘 Used cars (\"how much is a used honda civic\", \"used tacomas near me under 25k\", this week\'s car price drops), 🎁 Group links (\"make a secret santa for me, Mom, Dad and Ana\", potluck sheets, \"when works?\" polls, split the bill), and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\", \"run node app.js on my PC\" or \"open youtube.com in my browser on my PC and search lofi\" (a real browser window: I open pages, scroll, click, type and pick from dropdowns for you). I ask before every step, and saving, running, clicking or typing also asks \"Are you sure?\". OMEGA asks before every action.
 - **Browse**: say \"go to espn.com\" or paste a link and I read the page for you and show its pictures. Ask \"what's in the pictures on it?\" and I describe them.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Then just say what to change (\"make the button blue\"): I change only those lines and show you what changed, with Undo. Tap Download to save it. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
       render(ui.ans, turn.text); return;
     }
@@ -3255,7 +3325,9 @@ async function send(opts = {}) {
       // "which tool?" or "what do you mean?" brain calls first. They only slowed the build and stuffed live data into the code prompt.
       const codeBuild = $('#codeChip').getAttribute('aria-pressed') === 'true' && !siteURL(text) && CODE_BUILD.test(text) && !/\b(search|look ?up|google|news about|latest news|what'?s the (price|score|weather|time))\b/i.test(text);
       let qtext = text;
-      if (navigator.onLine !== false && !att && !aboutPast && !codeBuild && !(chat && chat.lastPage && PAGE_FOLLOW.test(text)) && isFollowUp(text)) { ui.work.hidden = false; ui.wt.textContent = 'Working out what you mean…'; qtext = await standaloneQuery(text, ui); }
+      const lf = navigator.onLine !== false && !att && !aboutPast && !codeBuild ? localFollowUp(text) : ''; // 3.32.0: "what about tomorrow?" / "and in Chicago?" understood right here, no brain call (~5 s on the free cloud)
+      if (lf) { qtext = lf; ui.work.hidden = false; step(ui, `🔁 Understood as: "${clip(lf, 70)}"`); }
+      else if (navigator.onLine !== false && !att && !aboutPast && !codeBuild && !(chat && chat.lastPage && PAGE_FOLLOW.test(text)) && isFollowUp(text)) { ui.work.hidden = false; ui.wt.textContent = 'Working out what you mean…'; qtext = await standaloneQuery(text, ui); }
       const offlineish = navigator.onLine === false || att || aboutPast || codeBuild; // no internet (or a file to read): skip live info
       const tools = offlineish || !settings.live ? [] : decideTools(qtext).filter(t => toolOn(t[0]));
       const started = new Map(), stepped = new Set(), q40 = clip(cleanQuery(qtext) || qtext, 48);
@@ -3273,7 +3345,7 @@ async function send(opts = {}) {
           const rt = await routedTools(text, qtext, ui); tools.push(...rt);
         }
       }
-      if (chat) chat.lastTopic = tools.length ? clip(cleanQuery(qtext), 120) : '';
+      if (chat) { chat.lastTopic = tools.length ? clip(cleanQuery(qtext), 120) : ''; chat.lastQ = tools.length ? clip(qtext, 200) : ''; }
       if (tools.length) {
         ui.work.hidden = false; ui.wt.textContent = 'Checking live info: ' + tools.map(t => t[0]).join(', ') + '…';
         kick(tools); // anything not started yet starts now; everything runs at the same time

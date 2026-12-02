@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tip Calculator</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f2f5f3;color:#18231f;font:16px system-ui,sans-serif;padding:20px}.card{width:min(100%,390px);background:white;padding:26px;border-radius:22px;box-shadow:0 12px 40px #19332612}h1{margin:0 0 22px;font-size:27px}label{display:block;margin:16px 0 7px;font-weight:650}input{width:100%;padding:13px;border:1px solid #d9e1dc;border-radius:11px;font:inherit}input:focus{outline:2px solid #198754}.rates{display:flex;gap:8px}.rates button{flex:1;padding:11px 4px;border:1px solid #d9e1dc;border-radius:10px;background:#fff;font:inherit}.rates button.active{background:#198754;color:#fff;border-color:#198754}.results{margin-top:22px;padding:17px;background:#eff7f1;border-radius:13px}.row{display:flex;justify-content:space-between;margin:8px 0}.total{font-size:21px;font-weight:750;border-top:1px solid #d1e2d5;padding-top:12px;margin-top:12px}.muted{color:#637169;font-size:14px}
+</style>
+<main class="card">
+<h1>Tip Calculator</h1>
+<label for="bill">Bill amount</label>
+<input id="bill" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00">
+<label>Tip percentage</label>
+<div class="rates"><button data-rate="10">10%</button><button data-rate="15" class="active">15%</button><button data-rate="18">18%</button><button data-rate="20">20%</button></div>
+<label for="custom">Custom tip (%)</label>
+<input id="custom" type="number" inputmode="decimal" min="0" placeholder="Optional">
+<label for="people">Split between</label>
+<input id="people" type="number" inputmode="numeric" min="1" step="1" value="1">
+<section class="results" aria-live="polite">
+<div class="row"><span>Tip</span><strong id="tip">$0.00</strong></div>
+<div class="row"><span>Total</span><strong id="total">$0.00</strong></div>
+<div class="row total"><span>Per person</span><strong id="share">$0.00</strong></div>
+<div class="muted" id="rateText">15% tip</div>
+</section>
+</main>
+<script>
+let rate=15;const bill=document.querySelector('#bill'),custom=document.querySelector('#custom'),people=document.querySelector('#people');document.querySelectorAll('.rates button').forEach(b=>b.onclick=()=>{rate=+b.dataset.rate;custom.value='';document.querySelectorAll('.rates button').forEach(x=>x.classList.toggle('active',x===b));calc()});[bill,custom,people].forEach(x=>x.oninput=calc);function calc(){let amount=Math.max(0,+bill.value||0),r=Math.max(0,custom.value===''?rate:+custom.value||0),t=amount*r/100,n=Math.max(1,+people.value||1);document.querySelector('#tip').textContent='$'+t.toFixed(2);document.querySelector('#total').textContent='$'+(amount+t).toFixed(2);document.querySelector('#share').textContent='$'+((amount+t)/n).toFixed(2);document.querySelector('#rateText').textContent=r+'% tip'}
+</script>
+</html>

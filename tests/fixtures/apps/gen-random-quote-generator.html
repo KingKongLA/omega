@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Random Quote Generator</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:#f3eee7;color:#25231f;font:16px system-ui,sans-serif}.card{width:min(100%,460px);padding:32px 26px;border-radius:22px;background:#fff;box-shadow:0 12px 36px #38271518}small{color:#88735c;text-transform:uppercase;letter-spacing:.15em}blockquote{margin:24px 0;font:clamp(1.5rem,7vw,2.2rem)/1.3 Georgia,serif}#author{color:#756b60;margin-bottom:26px}button{width:100%;border:0;border-radius:12px;padding:15px;background:#554532;color:white;font:inherit;font-weight:650;cursor:pointer}button:active{transform:scale(.98)}
+</style>
+<main class="card">
+  <small>A little inspiration</small>
+  <blockquote id="quote" aria-live="polite"></blockquote>
+  <div id="author"></div>
+  <button onclick="nextQuote()">New quote</button>
+</main>
+<script>
+const quotes=[
+["It always seems impossible until it’s done.","Nelson Mandela"],
+["Be yourself; everyone else is already taken.","Oscar Wilde"],
+["The secret of getting ahead is getting started.","Mark Twain"],
+["Happiness depends upon ourselves.","Aristotle"],
+["Great things are done by a series of small things brought together.","Vincent van Gogh"],
+["You miss 100% of the shots you don’t take.","Wayne Gretzky"],
+["Nothing will work unless you do.","Maya Angelou"],
+["Stay hungry. Stay foolish.","Steve Jobs"]
+];
+let last=-1;
+function nextQuote(){
+ let i;do{i=Math.floor(Math.random()*quotes.length)}while(i===last);
+ last=i;document.querySelector("#quote").textContent="“"+quotes[i][0]+"”";
+ document.querySelector("#author").textContent="— "+quotes[i][1];
+}
+nextQuote();
+</script>
+</html>

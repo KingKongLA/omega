@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Miles & Kilometers</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f1f5f9;color:#172033;font:16px system-ui,sans-serif}.card{width:min(92%,380px);padding:28px;background:white;border-radius:20px;box-shadow:0 12px 35px #17203318}h1{margin:0 0 6px;font-size:26px}p{margin:0 0 24px;color:#667085}label{display:block;margin:16px 0 7px;font-weight:600}input,select{width:100%;padding:13px;border:1px solid #d0d5dd;border-radius:10px;font:inherit}output{display:block;margin-top:18px;padding:16px;background:#eef4ff;border-radius:12px;font-size:22px;font-weight:700;color:#2457c5}
+</style>
+<main class="card">
+<h1>Miles ⇄ Kilometers</h1>
+<p>Convert distance in either direction.</p>
+<label for="distance">Distance</label>
+<input id="distance" type="number" inputmode="decimal" min="0" step="any" value="1" placeholder="Enter a distance">
+<label for="unit">Convert from</label>
+<select id="unit"><option value="mi">Miles</option><option value="km">Kilometers</option></select>
+<output id="result" aria-live="polite"></output>
+</main>
+<script>
+const distance=document.querySelector('#distance'),unit=document.querySelector('#unit'),result=document.querySelector('#result');function convert(){let n=parseFloat(distance.value);if(!Number.isFinite(n)){result.textContent='Enter a distance';return}let km=unit.value==='mi',v=km?n*1.609344:n/1.609344;result.textContent=`${v.toLocaleString(undefined,{maximumFractionDigits:6})} ${km?'km':'miles'}`}distance.addEventListener('input',convert);unit.addEventListener('change',convert);convert();
+</script>
+</html>

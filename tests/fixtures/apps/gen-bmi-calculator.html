@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BMI Calculator</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:#f0f5f2;color:#17352b;font:16px system-ui,sans-serif}.card{width:min(100%,380px);padding:26px;background:white;border-radius:20px;box-shadow:0 12px 36px #17352b18}h1{margin:0 0 6px;font-size:28px}p{margin:0 0 22px;color:#66766f}label{display:block;margin:14px 0 6px;font-weight:600}input,select,button{width:100%;padding:13px;border:1px solid #d7e1dc;border-radius:10px;font:inherit}button{margin-top:20px;background:#167653;color:white;border:0;font-weight:700;cursor:pointer}#result{margin-top:20px;padding:15px;border-radius:10px;background:#eff7f2;display:none}strong{font-size:24px}small{display:block;margin-top:4px;color:#66766f}
+</style>
+<main class="card">
+<h1>BMI Calculator</h1>
+<p>Check your body mass index</p>
+<label for="units">Units</label>
+<select id="units"><option value="metric">Metric (kg, cm)</option><option value="us">US (lb, in)</option></select>
+<label for="weight">Weight <span id="wu">(kg)</span></label>
+<input id="weight" type="number" min="1" step="any" placeholder="e.g. 70" inputmode="decimal">
+<label for="height">Height <span id="hu">(cm)</span></label>
+<input id="height" type="number" min="1" step="any" placeholder="e.g. 175" inputmode="decimal">
+<button id="calc">Calculate BMI</button>
+<div id="result" aria-live="polite"></div>
+</main>
+<script>
+const units=document.querySelector('#units'),weight=document.querySelector('#weight'),height=document.querySelector('#height'),result=document.querySelector('#result');
+units.onchange=()=>{document.querySelector('#wu').textContent=units.value==='metric'?'(kg)':'(lb)';document.querySelector('#hu').textContent=units.value==='metric'?'(cm)':'(in)';weight.value=height.value='';result.style.display='none'};
+document.querySelector('#calc').onclick=()=>{let w=+weight.value,h=+height.value;if(!w||!h||w<1||h<1){result.style.display='block';result.textContent='Enter a valid weight and height.';return}let bmi=units.value==='metric'?w/((h/100)**2):(w/(h*h))*703;let category=bmi<18.5?'Underweight':bmi<25?'Healthy weight':bmi<30?'Overweight':'Obesity';result.style.display='block';result.innerHTML='<strong>'+bmi.toFixed(1)+'</strong><small>'+category+' · Adult BMI categories</small>'};
+</script>
+</html>

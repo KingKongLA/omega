@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coin Flip</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:linear-gradient(145deg,#101829,#263b52);color:#fff;font:16px system-ui;text-align:center}.app{padding:32px 24px}h1{font-size:2rem;margin:0 0 8px}.sub{color:#b7c6d8;margin:0 0 36px}.coin{width:180px;height:180px;margin:0 auto 32px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 35% 30%,#ffe99a,#e4a92e 72%);border:8px solid #ffdb70;box-shadow:0 12px 28px #0006,inset 0 0 0 3px #bd7c16;color:#633d08;font-size:1.3rem;font-weight:800;transition:transform .6s}button{border:0;border-radius:14px;padding:15px 34px;background:#7de0bd;color:#102d2a;font-size:1.1rem;font-weight:800;box-shadow:0 5px 0 #41aa8a}button:active{transform:translateY(3px);box-shadow:0 2px 0 #41aa8a}#result{height:30px;margin-top:24px;color:#dce8f3;font-weight:600}.spin{animation:spin .7s ease-out}@keyframes spin{to{transform:rotateY(1080deg)}}
+</style>
+<main class="app">
+<h1>Coin Flip</h1><p class="sub">Call it and see what fate decides.</p>
+<div class="coin" id="coin">READY</div>
+<button id="flip">Flip coin</button>
+<div id="result" aria-live="polite"></div>
+</main>
+<script>
+const coin=document.querySelector('#coin'),result=document.querySelector('#result'),button=document.querySelector('#flip');
+button.onclick=()=>{button.disabled=true;result.textContent='Flipping…';coin.classList.remove('spin');void coin.offsetWidth;coin.classList.add('spin');setTimeout(()=>{let side=Math.random()<.5?'HEADS':'TAILS';coin.textContent=side;result.textContent='It’s '+side+'!';button.disabled=false},700)};
+</script>
+</html>
