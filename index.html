@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=85">
+<link rel="stylesheet" href="style.css?v=86">
 </head>
 <body>
 <div class="app" id="app">
@@ -85,6 +85,11 @@
   <p class="hint" id="cloudState"></p>
   <h3>Eyes (photos and videos)</h3>
   <p class="hint" id="visionInfo">When you attach a photo or video, OMEGA uses a vision brain that runs on this device. It downloads the first time you need it.</p>
+  <label class="toggle"><input type="checkbox" id="visionOn"> Find things and read text in photos on this device (boxes on the photo, free)</label>
+  <p class="hint">Optional: your own free <a href="https://app.roboflow.com/" target="_blank" rel="noopener">Roboflow</a> model for special things (tools, hard hats, plants…). Your photo is then sent to Roboflow. The key stays on this phone.</p>
+  <div class="keyadd"><input type="password" id="rfKey" placeholder="Roboflow API key (optional)" autocomplete="off" spellcheck="false"></div>
+  <div class="keyadd"><input type="text" id="rfModel" placeholder="Roboflow model, e.g. hard-hat-workers/13" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
+  <p class="hint" id="rfMsg"></p>
   <h3>Video editing</h3>
   <p class="hint">Attach a video and say what to do: "cut the first 3 seconds", "make it vertical for TikTok" (add "blur the background" to keep the whole picture), "zoom in", "add text DAY 1", "speed it up 2x", "turn it into a GIF", "add captions" (it writes down what is said, TikTok style), "transcribe it", or attach 2–3 clips and say "merge these". Photos too: "make a slideshow video". It all runs on your device; the editor (31 MB) and the captions brain (about 80 MB) download the first time you use them.</p>
   <h3>Live info sources</h3>
@@ -168,7 +173,8 @@
   <div class="row"><button class="btn pri" id="fbSave">Save lesson</button></div>
 </div>
 
-<script src="video.js?v=85" defer></script>
-<script type="module" src="app.js?v=85"></script>
+<script src="video.js?v=86" defer></script>
+<script src="vision.js?v=86" defer></script>
+<script type="module" src="app.js?v=86"></script>
 </body>
 </html>

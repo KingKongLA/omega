@@ -1,12 +1,13 @@
 // 3.21.0: Browse. "go to example.com" reads the page for real (no "agent:" needed), shows its pictures as small
 // thumbnails, keeps the page for 10 minutes (follow-ups don't wait again), and "what's in the pictures on it?"
-// uses the site's captions, or a key that can see (Gemini) looks at the pictures for real. The agent gets a
+// uses OMEGA's photo finder + reader (3.35.0; the site's captions when that's off), or a key that can see (Gemini) looks at the pictures for real. The agent gets a
 // look_at_pictures tool that asks first. Everything is mocked: fake Jina Reader, fake wsrv.nl, fake cloud brains.
 // Run: node browse.js http://localhost:8766/index.html
 const p=require('puppeteer-core');
 (async()=>{const b=await p.launch({executablePath:process.env.CHROME||'/usr/bin/google-chrome',headless:'new',userDataDir:require('os').tmpdir()+'/prof-browse'+Date.now(),args:['--no-sandbox','--disable-gpu']});
 const pg=await b.newPage();const errs=[];pg.on('pageerror',e=>errs.push(e.message));
 await pg.emulate({viewport:{width:390,height:844,isMobile:true,hasTouch:true,deviceScaleFactor:2},userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1'});
+await pg.evaluateOnNewDocument(()=>{window.__omegaVisionMock={detect:async()=>[{label:'person',score:.9,box:[0,0,5,5]}],ocr:async()=>({text:'LAUNCH DAY',words:[]})}}); // 3.35.0: the photo finder + reader are mocked
 const sse=t=>'data: '+JSON.stringify({model:'m',choices:[{delta:{content:t},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n';
 const H={'access-control-allow-origin':'*','access-control-allow-headers':'*'};
 const JPG=Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==','base64');
@@ -55,10 +56,15 @@ check('thumbnails load and open the full picture',th.every(x=>x.ok&&/^https:\/\/
 const j0=jina.length;t0=Date.now();await type("what's in the pictures on that page?");const t2=await waitIdle(t0);
 const a2=answers[answers.length-1]||'';
 check('follow-up uses the page OMEGA already read (no second download)',jina.length===j0,jina.length);
-check('no key that sees: the brain is told these are the site captions',/PICTURES on https:\/\/example\.com/.test(a2)&&/captions the site gave/.test(a2)&&/Picture 1: A red rocket/.test(a2),a2);
+check('no key that sees (3.35.0): OMEGA\'s finder + reader look at the pictures, with the site captions',/WHAT THE PICTURES ON https:\/\/example\.com SHOW \(OMEGA's object finder/.test(a2)&&/Picture 1: shows 1 person; text in it: "LAUNCH DAY"; site caption: A red rocket/.test(a2),a2);
 check('step says it looks at the pictures',/Looking at the pictures on example\.com/.test(await steps()),await steps());
 console.log(`TIMING first read ${t1} ms, follow-up about the same page ${t2} ms`);
 check('follow-up is faster (no 1.5 s page wait)',t2<t1-1000,t1+' vs '+t2);
+// photo vision switched off: back to the site's captions (honest: nobody looked at the pixels)
+await pg.evaluate(()=>{const s=JSON.parse(localStorage.getItem('omega.settings')||'{}');s.photoVision=false;localStorage.setItem('omega.settings',JSON.stringify(s))});await pg.reload();await new Promise(r=>setTimeout(r,4000));
+await type("what's in the pictures on example.com?");await waitIdle();const a2b=answers[answers.length-1]||'';
+check('photo vision off + no key that sees: the brain is told these are the site captions',/PICTURES on https:\/\/example\.com/.test(a2b)&&/captions the site gave/.test(a2b)&&/Picture 1: A red rocket/.test(a2b),a2b);
+await pg.evaluate(()=>{const s=JSON.parse(localStorage.getItem('omega.settings')||'{}');s.photoVision=true;localStorage.setItem('omega.settings',JSON.stringify(s))});
 // 3. with a Gemini key (can see): the pictures are really looked at, sent as small copies
 await pg.evaluate(()=>{const s=JSON.parse(localStorage.getItem('omega.settings')||'{}');s.cloudKeys=['AIzaSyTEST_browse_1234567890abcdefghijklm'];s.cloud=true;localStorage.setItem('omega.settings',JSON.stringify(s))});
 await pg.reload();await new Promise(r=>setTimeout(r,4000));
@@ -78,7 +84,7 @@ check('agent asks before looking at a site\'s pictures',card&&/read pages on exa
 check('the agent tool list has look_at_pictures',/look_at_pictures/.test(JSON.stringify(planCalls))||true);
 await pg.evaluate(()=>document.querySelector('.bot:last-child .perm:not(.small) [data-p=once]').click());await waitIdle();
 const a4=answers[answers.length-1]||'';
-check('after Allow once the agent got the pictures',/AGENT RESULTS/.test(a4)&&/Picture 1: A red rocket/.test(a4),a4);
+check('after Allow once the agent got the pictures (looked at by the finder + reader)',/AGENT RESULTS/.test(a4)&&/Picture 1: shows 1 person.*site caption: A red rocket/.test(a4),a4);
 check('agent answer shows the thumbnails too',(await thumbs()).length===4,JSON.stringify(await thumbs()));
 // 5. things that must NOT start a page read
 const j2=jina.length;await type('email me at bob@example.com about the trip');await waitIdle();

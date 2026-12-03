@@ -466,3 +466,10 @@ details.adv[open]>summary{color:var(--mute)}
 .md blockquote.draft{position:relative;color:var(--ink);background:var(--fill,var(--code));border-left-color:var(--acc);border-radius:0 10px 10px 0;padding:8px 12px 34px}
 .md blockquote p{margin:.35em 0}
 .md blockquote .qcopy{position:absolute;right:8px;bottom:6px;font:inherit;font-size:13px;padding:3px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--acc)}
+
+/* 3.35.0 photo vision: the photo with boxes, above the answer */
+.visionpics{display:flex;flex-direction:column;gap:8px;margin:4px 0 10px}
+.visionpics figure{margin:0;max-width:100%}
+.visionpics img{display:block;max-width:100%;max-height:420px;border-radius:12px;background:var(--hover)}
+.visionpics figcaption{font-size:13px;color:var(--mute);margin-top:4px}
+.eyesoffer{margin-top:10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}

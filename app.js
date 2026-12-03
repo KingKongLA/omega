@@ -7,7 +7,7 @@ const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.89';
 const WLLAMA_URL = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/index.js';
 const WLLAMA_WASM = 'https://cdn.jsdelivr.net/npm/@wllama/wllama@4.0.0/esm/wasm/wllama.wasm';
 const PROXY = 'https://proxy.cors.dev/';
-const VERSION = '3.34.1';
+const VERSION = '3.35.0';
 
 const MODELS = [
   { key: 'cpu-qwen3-0.6b', engine: 'cpu', name: 'Qwen3 0.6B', repo: 'unsloth/Qwen3-0.6B-GGUF', file: 'Qwen3-0.6B-Q4_K_M.gguf', sizeMB: 400, memMB: 650, thinking: true, desc: 'Recommended for phones and tablets. Runs on the processor, so it does not crash.' },
@@ -132,7 +132,7 @@ function mdBlock(t) {
     if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l)) { flushP(); flushL(); h += '<hr>'; continue; }
     if ((m = l.match(/^\s*>\s?(.*)/))) { // 3.33.0: one quote block for all its lines (a drafted text or email), with a Copy button, like Claude's drafts
       flushP(); flushL(); const q = [m[1]]; while (li + 1 < lines.length && /^\s*>/.test(lines[li + 1])) q.push(lines[++li].replace(/^\s*>\s?/, ''));
-      const paras = q.join('\n').split(/\n\s*\n/).map(x => x.trim()).filter(Boolean), draft = q.join(' ').length > 60;
+      const paras = q.join('\n').split(/\n\s*\n/).map(x => x.trim()).filter(Boolean), draft = q.join(' ').length > 60 || q.filter(x => x.trim()).length >= 3; // long or several lines (text read from a photo): copyable
       h += `<blockquote${draft ? ' class="draft"' : ''}>${paras.map(x => '<p>' + x.split('\n').map(inline).join('<br>') + '</p>').join('')}${draft ? '<button type="button" class="qcopy" data-copyq>Copy</button>' : ''}</blockquote>`; continue; }
     if ((m = l.match(/^#{1,6}\s+(.*)/))) { flushP(); flushL(); h += '<h3>' + inline(m[1]) + '</h3>'; continue; }
     if ((m = l.match(ITEM))) { flushP(); addItem(m[1].length, m[2] ? 'ul' : 'ol', m[3] ? +m[3] : 1, m[4].replace(/^\[ \]\s+/, '☐ ').replace(/^\[[xX]\]\s+/, '☑ ')); continue; } // 3.30.0: "- [ ] task" checklists show as boxes
@@ -640,6 +640,17 @@ async function toolLookPics(url) {
       for (const p of pics) { const b = await fetch(picProxy(p.url, 512)).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); }); parts.push({ type: 'image_url', image_url: { url: await toDataURL(b) } }); }
       const out = thinkStrip(await cloudChat([{ role: 'user', content: parts }], { maxTokens: 400, temperature: 0.2, bg: true, onText: () => { } })).trim();
       if (out) return { label: 'Pictures', text: `WHAT THE PICTURES ON ${url} SHOW (${keyName(seer)} looked at them just now):\n${clip(out, 1500)}`, sources: page.sources, images: page.images, looked: true, url };
+    } catch (e) { }
+  }
+  if (visionOn()) { // 3.35.0: no seeing key: OMEGA's object finder and text reader look at the pictures on this device
+    try {
+      const V = window.OMEGA_VISION, lines = [];
+      for (const [i, p] of pics.entries()) {
+        const b = await fetch(picProxy(p.url, 640)).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); });
+        const [d, t] = await Promise.all([V.detect(b).catch(() => null), V.ocr(b).catch(() => null)]);
+        lines.push(`Picture ${i + 1}: ${d && d.objects.length ? 'shows ' + V.sayCounts(d.objects) : 'no everyday things the finder knows'}${t && t.text ? `; text in it: "${clip(t.text.replace(/\n/g, ' / '), 200)}"` : ''}${p.alt ? `; site caption: ${p.alt}` : ''}`);
+      }
+      return { label: 'Pictures', text: `WHAT THE PICTURES ON ${url} SHOW (OMEGA's object finder, which knows 80 everyday things like people, cars, animals, phones and food, and its text reader looked at them just now; they can't tell colors, faces or brands):\n${lines.join('\n')}`, sources: page.sources, images: page.images, looked: true, url };
     } catch (e) { }
   }
   return { label: 'Pictures', text: `PICTURES on ${url} (from the captions the site gave them; nobody looked at the pixels, so say "the site describes it as…"):\n` + pics.map((p, i) => `Picture ${i + 1}: ${p.alt || '(no caption)'}`).join('\n'), sources: page.sources, images: page.images, url };
@@ -1350,6 +1361,22 @@ function turbArgs(t) { // { origin, destination, departure_local } or null (then
   const p2 = n => String(n).padStart(2, '0');
   return { origin: o, destination: d, departure_local: `${x.getFullYear()}-${p2(x.getMonth() + 1)}-${p2(x.getDate())}T${p2(x.getHours())}:${p2(x.getMinutes())}` };
 }
+// 3.35.0: Restaurants (Foodeist, free, no key): "best tacos in LA", "good sushi near me", "is Howlin' Ray's any good", "menu at In-N-Out",
+// "where should we eat in Long Beach". Ranked places with stars, reviews and address. Recipes ("how to make tacos") stay with Recipes.
+const FOOD_DISH = /\b(restaurants?|tacos?|taquerias?|birria|burritos?|pizza|pizzeria|sushi|ramen|pho|burgers?|bbq|barbecue|wings|steak(house)?s?|brunch|breakfast spots?|diners?|cafes?|coffee (shops?|spots?)|bakery|bakeries|boba|donuts?|dim sum|kbbq|korean bbq|hot ?pot|tapas|seafood|oysters?|fried chicken|chicken sandwich|sandwich(es)?|bagels?|noodles?|dumplings?|curry|thai food|chinese food|mexican food|italian food|indian food|japanese food|korean food|vietnamese food|mediterranean food|soul food|vegan food|vegan spots?|food spots?|places to eat|place to eat|spots? to eat|somewhere to eat|eat (out|at)|dinner spots?|lunch spots?|date night spots?|hole in the wall)\b/i;
+const FOOD_ASK = /\b(best|good|great|top|bomb|fire|solid|recommend(ed|ation)?s?|where (can|should|do|to) (i|we)? ?(eat|get|grab|go)|where'?s (a |the )?good|places?|spots?|near (me|here|by)|nearby|around (here|me)|in [A-Z]?[a-z]{2,}|any good|worth (it|going|trying)|menu (at|for|of)|open (now|late)|hours (of|for|at)|late night)\b/i;
+const FOOD_NOT = /\b(recipes?|how (do|to|can) (i|you|we)? ?(make|cook|bake|grill|fry)|homemade|calories|nutrition|protein|diet|healthy (for|to)|frozen|delivery app|doordash|uber ?eats|grubhub|order online|stock|shares|franchise|jobs?|hiring|apply|salary|poem|song|story|caption|joke|draw|picture of|essay|history of|origin of|what is (a|an) )\b/i;
+const FOOD_WHERE = /\bwhere (should|can|do|could) (i|we) (eat|get food|grab food|go eat|go for (dinner|lunch|breakfast|brunch))\b|\b(good|best) (places?|spots?) (to eat|for (dinner|lunch|breakfast|brunch))\b|\bsomewhere (good )?to eat\b/i;
+const FOOD_WHEN = { test: t => (FOOD_WHERE.test(t) || FOOD_DISH.test(t) && FOOD_ASK.test(t)) && !FOOD_NOT.test(t) && !(typeof GIFT_WHEN !== 'undefined' && GIFT_WHEN.test(t)) && !/\b(events?|concerts?|festivals?|tickets?)\b/i.test(t) && !(document.querySelector('#codeChip') && document.querySelector('#codeChip').getAttribute('aria-pressed') === 'true') };
+function foodArgs(t) { // Foodeist's search understands "<food or name> in <city>"; "near me" / no place uses your saved city
+  let q = String(t).replace(/[’]/g, "'").replace(/^(yo|hey|ok|okay|so|bro|dude|omega)[,!. ]+/i, '').replace(/[?!.]+$/, '').trim();
+  q = q.replace(/\b(what(?:'s| is| are)|whats|where(?:'s| is| are| can i| should i| should we| can we| do i| to)?|can you|could you|pls|please|recommend(?: me)?|tell me|give me|find me|show me|some|any|a few|the|a|an|for me|bro|dude|tonight|today|right now|rn|lol)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+  const city = (profile && profile.city || '').trim();
+  if (/\b(near (me|here|by)|nearby|around (here|me)|close by)\b/i.test(q)) q = q.replace(/\b(near (me|here|by)|nearby|around (here|me)|close by)\b/i, city ? 'in ' + city : '').trim();
+  else if (!/\bin [a-z]/i.test(q) && !/\b(at|from) [A-Z]/.test(t) && city) q += ' in ' + city;
+  q = q.replace(/^(get|grab|find|try)\s+/i, '').replace(/^(should we |should i |can we |can i |do i |do we |i |we )?(eat|get food|grab food|go eat|go for)\b/i, 'restaurants').replace(/\bsomewhere (good )?to eat\b/i, 'restaurants');
+  return { query: clip(q.replace(/\s+/g, ' ').trim() || String(t), 120) };
+}
 // 3.33.0: Gift ideas (GiftBack, free, no key): "what should i get my dad for christmas, he likes golf, under $50", "stocking stuffers under $15",
 // "gift for a 10 year old who loves minecraft". Real products with prices at real US stores. Making a Secret Santa link stays with Group links.
 const GIFT_ASK = /\bgift (ideas?|suggestions?|guide|recs?|recommendations?)\b|\bgifts? (for|under|to get)\b|\b(christmas|xmas|holiday|hanukkah|birthday|bday|anniversary|valentine'?s?|mother'?s day|father'?s day|graduation|grad|housewarming|retirement|wedding|baby shower|secret santa|white elephant|stocking) (gifts?|presents?)\b|\bpresents? (for|under)\b|\bstocking stuffers?\b|\b(what|which) (should|can|do|could) (i|we) (get|buy|give|gift)\b|\bwhat to (get|buy|give|gift)\b|\bgood (gifts?|presents?)\b|\b(need|help me find|find me|looking for) (a |some )?(gifts?|presents?)\b/i;
@@ -1405,6 +1432,7 @@ const CONNECTOR_CATALOG = [
   { name: 'Used cars', icon: '🚘', url: 'https://everylot.com/mcp', desc: 'Used cars for sale at real dealers near you: asking prices and miles, what a model usually sells for, and this week\'s biggest price drops (Everylot)', when: USED_CAR_WHEN, direct: true, hide: /^(search|fetch)$/, max: 5000 },
   { name: 'Group links', icon: '🎁', url: 'https://150ct.com/mcp', desc: 'Makes free share links, no sign-up: Secret Santa name draw, potluck sign-up sheet, "when works?" date poll, split the bill, gift registry, football squares, golf scorecard (150ct.com). It only makes the link, you send it', when: GROUP_WHEN, direct: true, final: true, hide: /cups_to_grams|compare_time_zones/, max: 3000 },
   { name: 'Gift ideas', icon: '🎀', url: 'https://joingiftback.com/api/mcp', desc: 'Gift ideas for anyone on your list: real products with prices at real US stores (Walmart, Target, Amazon, Etsy…), by who it\'s for, what they like and your budget (GiftBack)', when: GIFT_WHEN, direct: true, hide: /^(draw_secret_santa|start_gift_exchange|plan_wedding_registry_budget|browse_community_exchanges|create_milestone_wishlist_link|build_baby_registry_starter|draw_white_elephant_order)$/, max: 4000 },
+  { name: 'Restaurants', icon: '🍽️', url: 'https://foodeist.com/mcp', desc: 'Restaurants: the best-rated places for any food in your city or near you (tacos, sushi, burgers, brunch…), with stars, reviews and address (Foodeist)', when: FOOD_WHEN, direct: true, hide: /^(fetch|find_cities|restaurants_nearby)$/, max: 5000 },
   { name: 'PC error fixes', icon: '🛠️', url: 'https://plainerror.com/mcp', desc: 'Fix PC errors: paste a Windows, PC game or app error (0x80070005, event ID 41, a blue screen, Easy Anti-Cheat, Vanguard VAN 1067, a missing .dll) and get the likely cause and safe-first fix steps in plain English (PlainError)', when: ERR_WHEN, direct: true, final: true, ms: 45000, hide: /^(search_fixes|get_fix)$/, max: 6000 },
   { name: 'My PC', icon: '💻', url: '', bridge: true, needsKey: 'Start OMEGA Bridge on your Windows PC (free helper, see the guide in OMEGA\'s GitHub, folder bridge). Then scan the QR code it shows with your iPhone camera, or paste its pairing link here.', desc: 'OMEGA Bridge: look at files and the screen on your PC, save files, run commands and use a real browser there (open, click, type), only when you tap Allow (changes also ask "Are you sure?")' },
   { name: 'Zapier', icon: '⚡', url: '', needsKey: 'Go to mcp.zapier.com, make your MCP server, copy its address and paste it in the address box', desc: 'Connect 8,000+ apps (Gmail, Sheets, Calendar…) through your Zapier account', manual: true },
@@ -1604,6 +1632,14 @@ CONNECTOR_CATALOG.find(c => c.name === 'Gift ideas').format = t => {
   const money = x => x.price != null ? '$' + (x.price < 100 ? x.price.toFixed(2).replace(/\.00$/, '') : Math.round(x.price)) : x.softPrice || '';
   const q = String(o.query || ''), head = !q || q === 'gift' ? 'Gift ideas' : q === 'stocking stuffers' ? 'Stocking stuffers' : /^(white elephant|secret santa|housewarming)$/.test(q) ? q[0].toUpperCase() + q.slice(1) + ' gift ideas' : 'Gift ideas ' + (/^for /.test(q) ? '' : 'for ') + q;
   return `🎀 ${head}${o.maxPrice ? ', under $' + o.maxPrice : ''} (prices right now, they can change):\n` + o.ideas.slice(0, 6).map(x => `• ${clip(String(x.title || '').replace(/\s+/g, ' ').trim(), 70)}: ${money(x)}${x.store ? ' at ' + x.store : ''}${x.link || giftLink(x) ? ' · ' + (x.link || giftLink(x)) : ''}`).join('\n');
+};
+CONNECTOR_CATALOG.find(c => c.name === 'Restaurants').guess = t => ({ tool: 'search', args: foodArgs(t) });
+CONNECTOR_CATALOG.find(c => c.name === 'Restaurants').structured = o => ({ query: o.query, place: o.context, results: (o.results || []).slice(0, 8).map(x => ({ name: String(x.title || '').replace(/\s+[—-]\s+.*$/, ''), info: x.text, link: x.url })) });
+CONNECTOR_CATALOG.find(c => c.name === 'Restaurants').format = t => {
+  const o = jsonIn(t); if (!o || !Array.isArray(o.results)) return '';
+  if (!o.results.length) return `🍽️ Foodeist didn't find places for "${o.query || ''}". Try the food and a city, like "best ramen in Torrance".`;
+  const head = (o.query || 'Restaurants').replace(/^./, c => c.toUpperCase()), place = o.place || o.context;
+  return `🍽️ ${head}${place ? ' · ' + String(place).replace(/, United States$/, '') : ''} (Foodeist ratings):\n` + o.results.slice(0, 6).map(x => { const name = x.name || String(x.title || '').replace(/\s+[—-]\s+.*$/, ''), link = x.link || x.url || ''; return `• ${name}: ${String(x.info || x.text || '').replace(/\s+/g, ' ').trim()}${/^https:\/\/foodeist\.com\//.test(link) ? ' · ' + link : ''}`; }).join('\n');
 };
 const GROUP_LABEL = { gift: ['Secret Santa', ' The names are already drawn, and nobody sees who got who, not even you: each person taps their own name to see theirs.'], potluck: ['potluck sign-up sheet', ' Guests tap the dishes they\'ll bring, so nothing doubles up.'], when: ['"When works?" poll', ' Everyone taps the days they\'re free and the best day shows on top.'], poll: ['"When works?" poll', ''], split: ['split-the-bill tab', ' Everyone adds what they paid and it shows who owes who.'], tab: ['split-the-bill tab', ''], registry: ['gift registry', ' Guests tap a gift to claim it, so nothing is bought twice.'], squares: ['football squares grid', ' Guests tap their own squares.'], golf: ['golf scorecard', ''] };
 CONNECTOR_CATALOG.find(c => c.name === 'Group links').format = t => {
@@ -2095,6 +2131,7 @@ function systemPrompt(codeMode, hasLive) {
 - Small talk ("hey", "what's up bro", "thanks") gets one or two casual lines back: no bold, no lists, no "how can I assist you".
 - "Explain" / "how does X work" questions: one plain sentence that answers it first, then a few short paragraphs or numbered steps. **Bold** the one key idea, and use an everyday comparison when it makes it click.
 - "Should I / is it worth it / which one" questions: give a clear pick first, then the one or two reasons that decide it.
+- Recommendations (what to watch, play, buy, eat, listen to): your **top pick** first with a one-line why, then 2 or 3 more good options as a short list ("**Name**: why it fits"), so there's a real choice. Tie the picks to what ${name} said they like.
 - Creative asks (captions, names, ideas): give 3 short options as a list (even for "a caption"), so there is a choice.
 - Writing a text, email, DM or post for ${name} to send: one short lead-in line, then the message itself as a quote block (every line starts with "> ", blank "> " lines between paragraphs) so it's easy to copy. Write it in ${name}'s voice, ready to send, and put [brackets] around details you don't know (like [unit number] or [date]) instead of making them up. No notes after it unless one really matters.
 - When you're not sure, say so plainly but still give your best guess with a one-line reason (for predictions like "who will win", name your pick, give the reason, and say it's a guess).
@@ -2361,7 +2398,7 @@ async function addFiles(list) {
     if (mb > max) { problems.push(`${name} is ${mb.toFixed(0)} MB. The limit for ${kind === 'text' ? 'text files' : kind + 's'} is ${max} MB.`); continue; }
     const f = { kind, name, loading: true }; attachment.files.push(f); showAttachment();
     try {
-      if (kind === 'image') { const url = URL.createObjectURL(file); try { const big = await downscale(url, 1024); f.data = await canvasBuf(big); const th = await downscale(url, 160); f.thumb = th.toDataURL('image/jpeg', 0.7); } finally { URL.revokeObjectURL(url); } }
+      if (kind === 'image') { const url = URL.createObjectURL(file); try { const big = await downscale(url, 1024); f.data = await canvasBuf(big); const th = await downscale(url, 160); f.thumb = th.toDataURL('image/jpeg', 0.7); } finally { URL.revokeObjectURL(url); }  if (visionOn()) setTimeout(() => { try { OMEGA_VISION.warm(); } catch (e) { } }, 50); }
       else if (kind === 'video') { const vi = await videoInfo(file); if (vi.duration > LIMITS.videoMin * 60) throw new Error(`${name} is ${Math.round(vi.duration / 60)} minutes long. Videos can be up to ${LIMITS.videoMin} minutes.`); f.blob = file; f.thumb = vi.thumb; f.duration = vi.duration; }
       else if (kind === 'pdf') { const r = await readPdf(file); f.text = r.text; if (r.pages > LIMITS.pdfPages) problems.push(`${name} has ${r.pages} pages; OMEGA read the first ${LIMITS.pdfPages}.`); }
       else f.text = await file.text();
@@ -2429,6 +2466,79 @@ async function answerWithEyes(text, att, media, ui, turn) {
   turn.text = thinkStrip(out).trim() || (stopFlag ? '(stopped)' : "I couldn't make that out. Try a clearer photo?");
   if (turn.think) showThoughts(ui, '<think>' + turn.think + '</think>', Date.now(), true), ui.think.querySelector('summary').textContent = '🎬 What OMEGA saw';
   render(ui.ans, turn.text);
+}
+// ---------------- photo vision (3.35.0): find and count things with boxes on the photo, read the text, then answer ----------------
+// Runs on this device (vision.js): object finder (DETR, 80 everyday things) + text reader (Tesseract). Optional: your own Roboflow model.
+// Fast path: "how many cats" or "what does this sign say" is answered right away from what the finder/reader saw, no brain needed.
+const PURE_READ = /^\s*(?:(?:can you |please |pls )?(?:read|ocr|transcribe|copy|type out|grab|get)(?: me)?(?: (?:this|it|that|the|all the|all))?(?: (?:text|words|writing|sign|menu|page|note|screenshot|label|photo|pic|picture|image))?(?: (?:in|on|from) (?:this|the|it|that)(?: \w+)?)?(?: for me)?|what does (?:it|this|that|the)(?: \w+)? say|what(?:'s| is) written(?: (?:on|in) (?:it|this|that|the \w+))?|what(?:'s| is| are) the (?:text|words)(?: (?:on|in) (?:it|this|that|the \w+))?)\s*[?.!]*\s*$/i;
+const PURE_COUNT = /^\s*(?:(?:hey |yo |so )?(?:how many|count(?: the| all the| all)?|number of)\s+[a-z ]{2,30}?(?:\s+(?:are |is )?(?:there|in (?:this|the|it|that)(?: (?:pic|photo|picture|image|screenshot|one))?|do you see|can you see|you see|here))*|(?:find|spot|box|label|detect|circle|highlight|point out)(?: (?:all|the|all the|every|any))?\s+[a-z ]{2,30}?(?:\s+in (?:this|the|it|that)(?: (?:pic|photo|picture|image|screenshot))?)?)\s*[?.!]*\s*$/i;
+const visionOn = () => settings.photoVision !== false && !!window.OMEGA_VISION;
+function rfSettings() { const k = (settings.rfKey || '').trim(), m = (settings.rfModel || '').trim(); return k && m ? { key: k, model: m } : null; }
+async function seerReady() { // can any brain really look at the pixels right now (without a big download)?
+  if (cloudOn() && cloudSees()) return true;
+  if (engine && loadedKey === visionKey()) return true;
+  try { return await isCached(modelOf(visionKey())); } catch (e) { return false; }
+}
+function eyesOffer(ui) { // a quiet button to download OMEGA's own eyes (for full descriptions), below a quick answer
+  const vk = visionKey(), vm = modelOf(vk); if (!vm || ui.el.querySelector('.eyesoffer')) return;
+  const d = document.createElement('div'); d.className = 'eyesoffer hint';
+  d.innerHTML = `For a full description of any photo, OMEGA can download its eyes (${sizeText(vm.sizeMB)}, once; photos stay on your ${DEVICE}). <button class="btn" type="button">Download eyes</button> <span></span>`;
+  const b = d.querySelector('button'), p = d.querySelector('span');
+  b.onclick = () => { if (busy || loading) { p.textContent = 'Wait until OMEGA finishes, then tap again.'; return; } b.disabled = true; loadBrain(vk, x => { p.textContent = x.text || Math.round((x.progress || 0) * 100) + '%'; }).then(() => { p.textContent = 'Ready! Tap ↻ below to look again.'; b.remove(); }).catch(e => { p.textContent = 'Could not download: ' + e.message; b.disabled = false; }); };
+  ui.srcs.parentNode.insertBefore(d, ui.srcs);
+}
+// look at the photos with the finder/reader; returns { notes (for a brain), answer (when it can answer by itself) }
+async function photoLook(text, imgs, ui, turn, seer) {
+  const V = window.OMEGA_VISION, w = V.wants(text), rf = rfSettings();
+  const doDetect = w.count || w.find || w.list || !seer || (rf && w.unknown), doRead = w.read || !seer;
+  if (!doDetect && !doRead) return null;
+  ui.work.hidden = false;
+  const say = s => { ui.wt.textContent = s; };
+  const t0 = Date.now(), out = [], notes = [];
+  for (const [i, im] of imgs.slice(0, 3).entries()) {
+    if (stopFlag) break;
+    const tag = imgs.length > 1 ? `Photo ${i + 1}: ` : '';
+    const opts = { onStatus: say, roboflow: rf };
+    const [dr, tr] = await Promise.all([
+      doDetect ? V.detect(im.data, opts).catch(e => ({ err: e.message })) : null,
+      doRead ? V.ocr(im.data, { onStatus: say }).catch(e => ({ err: e.message })) : null]);
+    if (opts.rfError) step(ui, `⚠️ Roboflow didn't work (${opts.rfError}), used OMEGA's own finder`);
+    const all = dr && dr.objects ? dr.objects : [];
+    // a thing the 80-word finder doesn't know ("hammers") but your Roboflow model does
+    const uk = w.unknown && w.unknown.toLowerCase().replace(/(?:es|s)$/, ''), norm = l => l.toLowerCase().replace(/[-_]+/g, ' ');
+    const custom = !w.targets.length && uk ? all.filter(d => norm(d.label).includes(uk) || uk.includes(norm(d.label).replace(/s$/, ''))) : [];
+    const shown = w.targets.length ? all.filter(d => w.targets.includes(d.label)) : custom.length ? custom : all;
+    const r = { tag, all, shown, custom: custom.length ? custom[0].label : '', engine: dr && dr.engine, text: tr && tr.text || '', words: tr && tr.words || [], derr: dr && dr.err, terr: tr && tr.err };
+    out.push(r);
+    if (dr && !dr.err) step(ui, `🔎 ${tag}found ${all.length ? V.sayCounts(all) : 'nothing it knows'} (${r.engine})`);
+    if (tr && !tr.err) step(ui, `🔤 ${tag}${r.text ? 'read ' + r.text.split('\n').length + ' line' + (r.text.split('\n').length > 1 ? 's' : '') + ' of text' : 'no text'}`);
+    // the photo with boxes, right above the answer (only what was asked for, numbered when counting)
+    if ((shown.length || (w.read && r.words.length)) && !stopFlag) {
+      try {
+        const url = await V.annotate(im.data, shown, { number: w.count, words: w.read && !shown.length ? r.words : null });
+        let box = ui.el.querySelector('.visionpics'); if (!box) { box = document.createElement('div'); box.className = 'visionpics'; ui.ans.parentNode.insertBefore(box, ui.ans); }
+        const f = document.createElement('figure'); f.innerHTML = `<img alt="Your photo with boxes around what OMEGA found"><figcaption></figcaption>`; f.querySelector('img').src = url;
+        f.querySelector('figcaption').textContent = tag + (shown.length ? V.sayCounts(shown) : 'text found');
+        box.appendChild(f);
+      } catch (e) { }
+    }
+    notes.push(`${tag || 'The photo: '}${dr ? (dr.err ? 'object finder failed' : `object finder (${r.engine}, knows ${rf && r.engine === 'Roboflow' ? 'the things in the user\'s Roboflow model' : '80 everyday things like people, cars, animals, phones, cups, furniture; NOT tools, brands, clothes or plants by type'}) found: ${all.length ? V.sayCounts(all) : 'none of the things it knows'}`) : ''}${tr ? (tr.err ? '; text reader failed' : `; text in the photo: ${r.text ? '"' + clip(r.text, 1500) + '"' : 'none'}`) : ''}`);
+  }
+  turn.think = 'What OMEGA\'s finder and reader saw:\n' + notes.join('\n');
+  showThoughts(ui, '<think>' + turn.think + '</think>', t0, true); try { ui.think.querySelector('summary').textContent = '👁 What OMEGA saw'; } catch (e) { }
+  // answers it can give by itself, instantly
+  const one = out.length === 1 ? out[0] : null;
+  let answer = '';
+  if (one && PURE_COUNT.test(text) && (w.targets.length || one.custom) && !one.derr) {
+    const n = one.shown.length, lab = w.targets.length === 1 ? w.targets[0] : one.custom || null;
+    const what = lab ? V.named(lab, n) : (one.shown.length ? V.sayCounts(one.shown) : (text.match(/(?:how many|count(?: the| all the| all)?|number of|find(?: all| the| all the| every| any)?|spot(?: the)?|box(?: the)?|label(?: the)?)\s+([a-z ]{2,30}?)(?:\s+(?:are|is|in|do|can|you|there|here)\b|[?.!]|$)/i) || [])[1] || 'of those');
+    answer = n ? (lab ? `I count **${n} ${what}** in your photo. I drew a box around each one.` : `I found **${V.sayCounts(one.shown)}**. Boxes are on the photo.`) : `I don't see any ${lab ? V.named(lab, 2) : what} in this photo.`;
+    if (n >= 12) answer += ' With this many, a few small or hidden ones may be missed.';
+    answer += `\n\n*Found on your ${DEVICE} by OMEGA's object finder${one.engine && one.engine !== 'test' ? ' (' + one.engine + ')' : ''}.*`;
+  } else if (one && PURE_READ.test(text) && !one.terr) {
+    answer = one.text ? `Here's the text in your photo:\n\n${one.text.split('\n').map(l => '> ' + l).join('\n')}` : "I couldn't find any readable text in this photo. If there is some, try a closer, sharper shot.";
+  }
+  return { notes: notes.join('\n'), answer, out, w };
 }
 // ---------------- optional cloud brain (OpenRouter, free models, your own key stays on this device) ----------------
 // two cloud brains: your own OpenRouter key if you added one, otherwise Pollinations' free brain (no key, no signup, text only)
@@ -3153,6 +3263,10 @@ async function bridgeCall(c, name, args, sure) { // sure = Kevin tapped Allow on
   else if (shots.length) { // a key that can see describes it; otherwise be honest that nobody looked at the pixels
     const seer = usableKeys().find(k => SEES(keyProvider(k)) && !(keyCool[k] > Date.now()));
     if (seer) try { seen = thinkStrip(await cloudChat([{ role: 'user', content: [{ type: 'text', text: 'This picture is from my PC (' + clip(txt, 200) + '). Describe what it shows in 2-4 short lines: apps and windows open, text you can read, anything important.' }, ...shots.map(u => ({ type: 'image_url', image_url: { url: u } }))] }], { maxTokens: 400, temperature: 0.2, bg: true, onText: () => { } })).trim(); } catch (e) { }
+    if (!seer && visionOn()) try { // 3.35.0: no seeing key: OMEGA's text reader reads the screen on the phone
+      const b = await fetch(shots[0]).then(x => x.arrayBuffer()), t = await window.OMEGA_VISION.ocr(b);
+      if (t && t.text) { const out = `\nTEXT ON THE SCREEN (OMEGA's text reader read it just now, on the phone; it can't see pictures or colors):\n${clip(t.text, 2500)}`; return { label: 'My PC', text: `YOUR PC (OMEGA Bridge), ${name}:\n` + clip(txt, 6000) + out, sources: [], shots, browser }; }
+    } catch (e) { }
     seen = seen ? `\nWHAT IT SHOWS (${keyName(seer)} looked at it just now):\n${clip(seen, 1500)}` : '\n(The picture is shown to Kevin under the answer. Nobody looked at the pixels: no saved key can see pictures, so do not describe it, just say it is shown below.)';
   }
   return { label: 'My PC', text: `YOUR PC (OMEGA Bridge), ${name}:\n` + clip(txt, 6000) + seen, sources: [], shots, browser };
@@ -3436,9 +3550,48 @@ async function send(opts = {}) {
       const edFiles = att.files.filter(f => (f.kind === 'video' && f.blob) || (f.kind === 'image' && f.data));
       if (edFiles.length) { await editVideo(text, edFiles, ui, turn); return; }
     }
-    if (media.length) {
-      if (cloudOn() && cloudSees()) { try { step(ui, `👁 ${keyName(usableKeys().find(k => SEES(keyProvider(k))) || '') || 'The cloud brain'} is looking at your ${media.some(m => m.kind === 'video') ? 'video' : 'photo'}`); await answerInCloud(text, '', att, ui, turn, media); return; } catch (e) { if (stopFlag) return; ui.work.hidden = false; ui.wt.textContent = `Cloud brain unavailable, using OMEGA's own eyes`; } }
-      await answerWithEyes(text, att, media, ui, turn); return;
+    // 3.35.0 Code mode + a picture ("build this", a screenshot or a sketch): build the app from it instead of describing the photo
+    let codeFromPic = false;
+    if (media.length && !media.some(m => m.kind === 'video') && $('#codeChip').getAttribute('aria-pressed') === 'true' && /\b(build|make|create|code|recreate|clone|copy|turn (this|it) into|like this|(this|the) (design|layout|screen|ui|app|page|site|website|sketch|mock-?up|drawing|wireframe))\b/i.test(text) && !stopFlag) {
+      const guide = '\n\n(I attached a picture of what I want: a screenshot, a sketch or a design. Build it to match: same layout top to bottom, the same labels, buttons and colors. Fill in sensible behavior for the buttons.)';
+      if (cloudOn() && cloudSees()) { try { step(ui, '👁 Looking at your picture to build from it'); await answerInCloud(text + guide, '', att, ui, turn, media); return; } catch (e) { if (stopFlag) return; } }
+      if (visionOn()) {
+        try {
+          ui.work.hidden = false; const V = window.OMEGA_VISION, im = media[0].data;
+          const [t, d] = await Promise.all([V.ocr(im, { onStatus: s => { ui.wt.textContent = s; } }).catch(() => null), V.detect(im).catch(() => null)]);
+          const n = t && t.text ? t.text.split('\n').length : 0;
+          step(ui, n ? `🔤 Read ${n} line${n > 1 ? 's' : ''} from your picture to build from` : '🔤 No text in your picture, building from your words');
+          text = text + `\n\n(I attached a picture of what I want: a screenshot, a sketch or a design. You can't see it, but OMEGA's text reader read it${t && t.text ? `. The text on it, top to bottom:\n${clip(t.text, 2000)}` : ' and found no text'}${d && d.objects && d.objects.length ? `\nThings in it: ${V.sayCounts(d.objects)}` : ''}\nBuild the app with these exact labels and in this order, as a clean modern design. Fill in sensible behavior for the buttons.)`;
+          codeFromPic = true;
+        } catch (e) { }
+      }
+    }
+    if (media.length && !codeFromPic) {
+      // 3.35.0 photo vision: find / count things (boxes on the photo) and read text on this device first
+      let seen = null, mtext = text;
+      if (visionOn() && !media.some(m => m.kind === 'video') && !stopFlag) {
+        const seer = await seerReady();
+        try { seen = await photoLook(text, media, ui, turn, seer); } catch (e) { seen = null; }
+        if (seen && seen.answer) { turn.text = seen.answer; render(ui.ans, turn.text); ui.wt.textContent = '👁 Looked at your photo on this ' + DEVICE; return; }
+        if (seen && seen.notes) {
+          const note = `\n\n(OMEGA's object finder and text reader looked at the photo first:\n${seen.notes}\nUse this. Counts and text are from tools, so trust them for things they know.)`;
+          if (!seer && cloudOn() && !stopFlag) { // nothing can see the pixels: answer from the finder + reader notes with the fast text brain
+            try {
+              await answerInCloud(`${text}\n\n(I attached ${media.length > 1 ? media.length + ' photos' : 'a photo'}. You can't see it, but OMEGA's object finder and text reader looked at it:\n${seen.notes}\nAnswer my question from that. Be honest: you know which everyday things are in it and any text, not colors or small details. If the question needs more than that, give your best answer and say a full look needs OMEGA's eyes. Don't mention "notes".)`, '', att, ui, turn);
+              ui.wt.textContent = '👁 OMEGA found things and read the text, the cloud brain answered';
+              eyesOffer(ui); return;
+            } catch (e) { if (stopFlag) return; }
+          }
+          if (!seer) { // no brain at all can help right now: say what the finder and reader saw
+            const o = seen.out;
+            turn.text = o.map(r => `${r.tag}${r.all.length ? `I can see **${OMEGA_VISION.sayCounts(r.all)}**.` : "I couldn't spot any everyday things I know in it."}${r.text ? `\n\nText in it:\n\n${r.text.split('\n').map(l => '> ' + l).join('\n')}` : ''}`).join('\n\n');
+            render(ui.ans, turn.text); ui.wt.textContent = '👁 Looked at your photo on this ' + DEVICE; eyesOffer(ui); return;
+          }
+          mtext = text + note;
+        }
+      }
+      if (cloudOn() && cloudSees()) { try { step(ui, `👁 ${keyName(usableKeys().find(k => SEES(keyProvider(k))) || '') || 'The cloud brain'} is looking at your ${media.some(m => m.kind === 'video') ? 'video' : 'photo'}`); await answerInCloud(mtext, '', att, ui, turn, media); return; } catch (e) { if (stopFlag) return; ui.work.hidden = false; ui.wt.textContent = `Cloud brain unavailable, using OMEGA's own eyes`; } }
+      await answerWithEyes(mtext, att, media, ui, turn); return;
     }
     // memory command
     // "remember that I..." saves it; "remember the plan we talked about?" is a question about the past, not a save
@@ -3488,8 +3641,8 @@ async function send(opts = {}) {
     if (/^(what'?s|whats|what is|what was|what'?s|do you know|do you remember|remember|you remember|tell me)\s+my name\b|^who am i\b|\bwhat(?:'?s| is| was) my name\b/i.test(text) && profile.name) { turn.text = `Your name is ${profile.name}.`; render(ui.ans, turn.text); return; }
     // "what can you do?": a real list of OMEGA's abilities (the brain itself doesn't know them)
     if (!att && /^(?:yo |hey |so |ok |omega,? )*(?:what can (?:you|omega) do|what (?:are|r) (?:your|omega'?s) (?:features|abilities|skills)|what do you do|how do i use (?:you|omega|this)|help|what can i (?:ask|do with) (?:you|omega|this))\??$/i.test(text.trim())) {
-      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, 🪂 Fortnite item shop and news, 📜 on this day in history and famous birthdays, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, 🚦 Is it down? (is Instagram, PSN or Discord down right now), 🎵 TikTok (live followers and newest videos of any public account), 🛫 Flight status (\"is AA100 on time\", \"LAX departures\"), 🌬️ Turbulence (\"will my flight LAX to JFK tomorrow at 9am be bumpy\", \"is AA100 gonna be bumpy\"), 🚘 Used cars (\"how much is a used honda civic\", \"used tacomas near me under 25k\", this week\'s car price drops), 🎁 Group links (\"make a secret santa for me, Mom, Dad and Ana\", potluck sheets, \"when works?\" polls, split the bill), 🎀 Gift ideas (\"what should i get my dad for christmas, he likes golf, under $50\", stocking stuffers), 🛠️ PC error fixes (paste a Windows or PC game error like \"0x80070005\" or \"Easy Anti-Cheat is not installed\" and get safe-first fix steps), and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\", \"run node app.js on my PC\" or \"open youtube.com in my browser on my PC and search lofi\" (a real browser window: I open pages, scroll, click, type and pick from dropdowns for you). I ask before every step, and saving, running, clicking or typing also asks \"Are you sure?\". OMEGA asks before every action.
-- **Browse**: say \"go to espn.com\" or paste a link and I read the page for you and show its pictures. Ask \"what's in the pictures on it?\" and I describe them. Say \"watch nasa.gov and tell me when it changes\" (or \"tell me when 'in stock' shows up on\" a link) and I check it while OMEGA is open and tell you here what's new.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Then just say what to change (\"make the button blue\"): I change only those lines and show you what changed, with Undo. Tap Download to save it. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it, or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
+      turn.text = `Here's what I can do for you:\n\n- **Chat and advice**: ask me anything. Online I use a big free cloud brain; offline, the brain on your phone.\n- **Plug-ins and connectors**: open the menu → 🧩 Plug-ins to add more (dictionary, recipes, 🍹 drinks, ❓ trivia, 🚀 rocket launches, 🏎️ Formula 1, 🚗 car recalls, 🌅 sunrise and sunset, 🚙 driving time, 🧮 Wolfram|Alpha math and science, 🔮 prediction-market odds, 🎁 free games, 🕹️ PC game prices, 🥫 food labels, 🎰 lottery numbers, 🌊 surf and waves, 🌊 tides, ⚠️ weather alerts, 🪂 Fortnite item shop and news, 📜 on this day in history and famous birthdays, music, books, TV, earthquakes, your own web services, and connectors like ✈️ Kiwi.com flights, 🏨 Trivago hotels, 🛒 AgentDeals prices, 🎟️ What's Up In events, 🏈 Sports Live injuries and odds, 🪙 CoinGecko trending coins and crypto news, 🎮 GTA 6 Guide cheats and safe codes, 👕 OutfitMaker what to wear, 🚦 Is it down? (is Instagram, PSN or Discord down right now), 🎵 TikTok (live followers and newest videos of any public account), 🛫 Flight status (\"is AA100 on time\", \"LAX departures\"), 🌬️ Turbulence (\"will my flight LAX to JFK tomorrow at 9am be bumpy\", \"is AA100 gonna be bumpy\"), 🚘 Used cars (\"how much is a used honda civic\", \"used tacomas near me under 25k\", this week\'s car price drops), 🎁 Group links (\"make a secret santa for me, Mom, Dad and Ana\", potluck sheets, \"when works?\" polls, split the bill), 🎀 Gift ideas (\"what should i get my dad for christmas, he likes golf, under $50\", stocking stuffers), 🛠️ PC error fixes (paste a Windows or PC game error like \"0x80070005\" or \"Easy Anti-Cheat is not installed\" and get safe-first fix steps), 🍽️ Restaurants (\"best tacos in LA\", \"good sushi near me\"), and DeepWiki).\n- **Live info**: weather, news, sports scores (\"did the Lakers win?\"), stock prices, crypto, currency, the time anywhere, web search.\n- **Your PC**: with the free OMEGA Bridge helper on your Windows PC, ask \"what files are in my OMEGA folder on my PC\", \"take a screenshot of my PC\", \"save this list as todo.txt on my PC\", \"run node app.js on my PC\" or \"open youtube.com in my browser on my PC and search lofi\" (a real browser window: I open pages, scroll, click, type and pick from dropdowns for you). I ask before every step, and saving, running, clicking or typing also asks \"Are you sure?\". OMEGA asks before every action.
+- **Browse**: say \"go to espn.com\" or paste a link and I read the page for you and show its pictures. Ask \"what's in the pictures on it?\" and I describe them. Say \"watch nasa.gov and tell me when it changes\" (or \"tell me when 'in stock' shows up on\" a link) and I check it while OMEGA is open and tell you here what's new.\n- **Deep research**: start with \"research…\" and I search several times, read the pages and write a report with sources.\n- **Agent (works in steps)**: start with \"agent:\" or say \"go to nytimes.com and tell me the top story\". I plan, use my tools one step at a time, and always ask before I open a site or use a connector.\n- **Build apps and games**: tap **Code**, then say what to make. I test it myself and fix bugs I find. Then just say what to change (\"make the button blue\"): I change only those lines and show you what changed, with Undo. Tap Download to save it. Or say \"play snake\" for a ready game.\n- **Edit videos**: attach a video and say \"cut the first 3 seconds\", \"make it vertical\", \"add captions\", \"speed it up\", \"merge these\", \"make a GIF\", or \"transcribe it\".\n- **Photos**: attach one and ask about it. Ask \"how many cars are in this pic?\" and I count them and draw boxes on the photo, or \"what does this sign say?\" and I read the text (free, on your phone). Or turn photos into a slideshow video.\n- **Pictures**: \"draw a lowrider at sunset\".\n- **Files**: attach a PDF or text file and ask about it.\n- **Memory**: I remember what you tell me about yourself. Tap 👎 to teach me.\n- **Voice**: tap the 🎤 and talk; I read answers out loud.`;
       render(ui.ans, turn.text); return;
     }
     const pic = att ? null : pictureRequest(text);
@@ -3859,6 +4012,11 @@ function renderFacts() {
 $('#facts').onclick = e => { const i = e.target.dataset.f; if (i == null) return; facts.splice(+i, 1); store.set('facts', facts); renderFacts(); };
 $('#lessons').onclick = e => { const i = e.target.dataset.l; if (i == null) return; lessons.splice(+i, 1); store.set('lessons', lessons); renderFacts(); };
 $('#addFact').onclick = () => { const v = $('#newFact').value.trim(); if (!v) return; facts.push(v); store.set('facts', facts); $('#newFact').value = ''; renderFacts(); };
+$('#visionOn').checked = settings.photoVision !== false;
+$('#visionOn').onchange = e => { settings.photoVision = e.target.checked; store.set('settings', settings); };
+$('#rfKey').value = settings.rfKey || ''; $('#rfModel').value = settings.rfModel || '';
+const rfSave = () => { settings.rfKey = $('#rfKey').value.trim(); settings.rfModel = $('#rfModel').value.trim().replace(/^https?:\/\/[^/]+\//, ''); store.set('settings', settings); $('#rfMsg').textContent = settings.rfKey && settings.rfModel ? (/^[\w.-]+\/\d+$/.test(settings.rfModel) ? 'Saved. Photos you ask about go to your Roboflow model first.' : 'The model should look like project-name/1 (from Roboflow → your model → Deploy).') : settings.rfKey || settings.rfModel ? 'Add both the key and the model.' : ''; };
+$('#rfKey').onchange = rfSave; $('#rfModel').onchange = rfSave;
 $('#autoMem').checked = settings.autoMemory !== false;
 $('#autoMem').onchange = e => { settings.autoMemory = e.target.checked; store.set('settings', settings); };
 $('#pastChats').checked = settings.pastChats !== false;
